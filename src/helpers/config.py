@@ -7,7 +7,9 @@ class Settings(BaseSettings):
 
     APP_NAME: str
     APP_VERSION: str
-    GIT_KEY: str | None = None
+    
+    FILE_ALLOWED_TYPES: list
+    FILE_MAX_SIZE: int
 
     model_config = SettingsConfigDict(
         env_file=".env",
