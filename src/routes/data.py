@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, UploadFile, status
 from fastapi.responses import JSONResponse 
 from src.helpers.config import Settings, get_settings
-from src.controllers import DataController
+from src.controllers import DataController , ProjectController
 
 data_router = APIRouter(
     prefix="/api/v1/data",
@@ -23,9 +23,12 @@ async def upload_data(project_id: str, file: UploadFile ,
                     }
                 )
 
+            project_path = ProjectController().get_project_path(project_id)
+
 
             return {
-                "signal": result_signal
+                "signal": result_signal,
+                "project_path" : project_path 
             }
 
 
