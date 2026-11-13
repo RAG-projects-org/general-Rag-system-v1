@@ -1,10 +1,15 @@
 from fastapi import FastAPI
+from src.routes.base import base_router
+
+from dotenv import load_dotenv
+load_dotenv()
+
 
 app =FastAPI() 
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to Mini-RAG API"}
+app.include_router(base_router)
+
+
 
 
 
