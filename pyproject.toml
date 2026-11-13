@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.162.5",
+    "pydantic-settings>=2.16.3",
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.33",
     "uvicorn[standard]>=0.54.0",
