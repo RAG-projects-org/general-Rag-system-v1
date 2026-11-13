@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, UploadFile, status
+from fastapi.responses import JSONResponse 
 from src.helpers.config import Settings, get_settings
 from src.controllers import DataController
 
@@ -13,6 +14,15 @@ async def upload_data(project_id: str, file: UploadFile ,
                         settings: Settings = Depends(get_settings)):
 
             is_vaild , result_signal = DataController().validate_uploaded_file(file)
+
+            if not is_vaild:
+                return JSONResponse(
+                    status_code = status.HTTP_400_BAD_REQUEST,
+                    content={
+                        "signal" : result_signal    
+                    }
+                )
+
 
             return {
                 "signal": result_signal
