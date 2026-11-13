@@ -1,14 +1,26 @@
-from pydantic_settings import BaseSettings , SettingsConfigDict
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str  
+    """Application configuration settings loaded from environment variables."""
+
+    APP_NAME: str
     APP_VERSION: str
+    GIT_KEY: str | None = None
 
-    class Config:
-        env_file = ".env"
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
 
-    
 
-def get_settings():
+@lru_cache
+def get_settings() -> Settings:
+    """
+    Retrieve cached application settings instance.
+
+    Returns:
+        Settings: Application configuration.
+    """
     return Settings()
