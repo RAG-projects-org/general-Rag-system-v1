@@ -1,7 +1,10 @@
-def main():
-    print("Hello from mini-rag!")
+from fastapi import FastAPI
+
+app =FastAPI() 
+
+@app.get("/")
+def read_root():
+    return {"message": "Welcome to Mini-RAG API"}
 
 
 
-if __name__ == "__main__":
-    main()
