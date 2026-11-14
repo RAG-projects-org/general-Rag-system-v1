@@ -4,6 +4,7 @@ from src.helpers.config import Settings, get_settings
 from src.controllers import DataController 
 from src.models import ResponseSignal
 
+from src.routes.schemas.data_route_schema import ProcessRequest
 
 from pathlib import Path
 import aiofiles
@@ -54,6 +55,13 @@ async def upload_data(project_id: str, file: UploadFile ,
                 "file_id" : file_id 
             }
 
+
+    
+@data_router.post("/process/{project_id}")
+async def files_processing(project_id: str , request: ProcessRequest):
+    file_id = request.file_id
+
+    return file_id
 
     
     

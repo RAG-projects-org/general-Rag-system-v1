@@ -1,6 +1,6 @@
 from fastapi import FastAPI
-from src.routes.base import base_router
-from src.routes.data import data_router
+from src.routes.base_router import base_router
+from src.routes.data_router import data_router
 
 app =FastAPI() 
 
