@@ -4,6 +4,9 @@ from src.helpers.config import Settings, get_settings
 from src.controllers import DataController , ProcessController
 from src.models import ResponseSignal
 from src.models.project_data_base_model import ProjectDataBaseModel
+from src.models.chunk_data_base_model import ChunkDataBaseModel
+from src.models.db_schemas.data_chunks_schema import DataChunkSchema
+
 
 from src.routes.schemas.data_route_schema import ProcessRequest
 
@@ -63,11 +66,21 @@ async def upload_data(request: Request, project_id: str, file: UploadFile ,
 
     
 @data_router.post("/process/{project_id}")
-async def process_endpoint(project_id: str, process_request: ProcessRequest):
+async def process_endpoint(request: Request ,  project_id: str, process_request: ProcessRequest):
 
+
+  
     file_id = process_request.file_id
     chunk_size = process_request.chunk_size
     overlap_size = process_request.overlap_size
+    do_reset = process_request.do_reset
+
+    project_model = ProjectDataBaseModel(db_client=request.app.state.db_client)    
+    chunk_db_model = ChunkDataBaseModel(db_client=request.app.state.db_client)
+        
+    project = await project_model.get_project_or_create_one(project_id = project_id)
+
+    
 
     process_controller = ProcessController(project_id=project_id)
 
@@ -88,8 +101,32 @@ async def process_endpoint(project_id: str, process_request: ProcessRequest):
             }
         )
 
-    return file_chunks
+    if do_reset == 1:
+        await chunk_db_model.delete_chunks_by_project_id(project.id)
+        
 
+    file_chunks_recorder = [
+        DataChunkSchema(
+            chunk_text=chunk.page_content,
+            chunk_metadata=chunk.metadata,
+            chunk_order=i + 1,
+            chunk_project_id=project.id,
+        )
+        for i, chunk in enumerate(file_chunks)
+    ]
+
+    no_recoreds = await chunk_db_model.insert_many_chunks(file_chunks_recorder)
+    
+
+    return JSONResponse(
+        status_code = status.HTTP_200_OK,
+        content={
+            "signal" : ResponseSignal.PROCESSING_SUCCESS.value,
+            "inserted chunks": no_recoreds
+        }
+    )
+    
+    
     
     
 

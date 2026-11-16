@@ -6,7 +6,7 @@ from bson.objectid import ObjectId
 
 
 class DataChunkSchema(BaseModel):
-    _id: Optional[ObjectId]
+    id: Optional[ObjectId]  = Field(default=None, alias="_id")
     chunk_text:str = Field(...,description="The actual text content of the chunk" , min_length=1)
     chunk_metadata: dict = Field(...,description="Additional metadata about the chunk")
     chunk_order:int = Field(..., gt=0)
