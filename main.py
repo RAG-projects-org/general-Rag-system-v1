@@ -20,7 +20,7 @@ async def lifespan(app: FastAPI):
     await client.admin.command("ping")
 
     app.state.mongodb_conn = client
-    app.state.db = client[settings.MONGODB_DATABASE]
+    app.state.db_client = client[settings.MONGODB_DATABASE]
 
     yield
 

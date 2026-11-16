@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, UploadFile, status
+from fastapi import APIRouter, Depends, UploadFile, status, Request
 from fastapi.responses import JSONResponse 
 from src.helpers.config import Settings, get_settings
 from src.controllers import DataController , ProcessController
 from src.models import ResponseSignal
+from src.models.project_data_base_model import ProjectDataBaseModel
 
 from src.routes.schemas.data_route_schema import ProcessRequest
 
@@ -17,8 +18,12 @@ data_router = APIRouter(
 
 
 @data_router.post("/upload/{project_id}")
-async def upload_data(project_id: str, file: UploadFile , 
+async def upload_data(request: Request, project_id: str, file: UploadFile , 
                         settings: Settings = Depends(get_settings)):
+
+            project_model = ProjectDataBaseModel(db_client=request.app.state.db_client)
+            
+            project = await project_model.get_project_or_create_one(project_id = project_id)
 
             data_controller = DataController()
             is_vaild , result_signal = data_controller.validate_uploaded_file(file)
@@ -52,7 +57,7 @@ async def upload_data(project_id: str, file: UploadFile ,
 
             return {
                 "signal": result_signal,
-                "file_id" : file_id 
+                "file_id" : file_id,
             }
 
 
