@@ -1,0 +1,16 @@
+services:
+    MongoDB:
+      image: mongo:9.0-resolute 
+      container_name: MongoDB
+      ports:
+        - "27007:27017"
+      volumes:
+        - ./mongodb:/data/db
+      networks:
+        - backend
+      restart: always
+
+networks:
+  backend:
+   
+
