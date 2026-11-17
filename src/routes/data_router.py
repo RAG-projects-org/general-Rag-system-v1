@@ -6,13 +6,16 @@ from src.models import ResponseSignal
 from src.models.project_data_base_model import ProjectDataBaseModel
 from src.models.chunk_data_base_model import ChunkDataBaseModel
 from src.models.db_schemas.data_chunks_schema import DataChunkSchema
-
+from src.models.asset_data_base_model import AssetDataBaseModel
+from src.models.db_schemas.asset_schema import AssetSchema
+from src.models.enums.asset_type_enum import AssetTypeEnum
 
 from src.routes.schemas.data_route_schema import ProcessRequest
 
 from pathlib import Path
 import aiofiles
 from loguru import logger
+import os
 
 data_router = APIRouter(
     prefix="/api/v1/data",
@@ -56,10 +59,21 @@ async def upload_data(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"signal": ResponseSignal.FILE_UPLOAD_FAILED.value},
         )
+        
+    asset_model = await AssetDataBaseModel.create_instance(
+        db_client=request.app.state.db_client
+    )
+    asset_schema = AssetSchema(
+        asset_project_id=project.id,
+        asset_type=AssetTypeEnum.FILE.value,
+        asset_name=file_id,
+        asset_size=os.path.getsize(file_path),
+    )
+    asset_record = await asset_model.create_asset(asset_schema)
 
     return {
         "signal": result_signal,
-        "file_id": file_id,
+        "file_id": str(asset_record.),
     }
 
 
