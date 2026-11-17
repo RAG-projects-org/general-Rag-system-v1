@@ -12,8 +12,11 @@ class Settings(BaseSettings):
     FILE_MAX_SIZE: int
     FILE_DEFAULT_CHUNK_SIZE: int
 
-    MONGODB_URL: str
+    MONGODB_PORT: str
     MONGODB_DATABASE: str
+    MONGO_INITDB_ROOT_USERNAME: str
+    MONGO_INITDB_ROOT_PASSWORD: str
+    MONGODB_URL: str
 
 
     model_config = SettingsConfigDict(

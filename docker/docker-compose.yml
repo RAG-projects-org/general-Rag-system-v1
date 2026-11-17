@@ -1,16 +1,26 @@
 services:
-    MongoDB:
-      image: mongo:9.0-resolute 
-      container_name: MongoDB
-      ports:
-        - "27007:27017"
-      volumes:
-        - ./mongodb:/data/db
-      networks:
-        - backend
-      restart: always
+  mongodb:
+    image: mongo:9.0-resolute
+    container_name: mongodb
+    ports:
+      - "${MONGODB_PORT:-27007}:27017"
+    volumes:
+      - mongodata:/data/db
+    env_file:
+      - ../.env
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD}
+      - MONGO_INITDB_DATABASE=${MONGODB_DATABASE}
+    networks:
+      - backend
+    restart: always
 
 networks:
   backend:
-   
+
+volumes:
+  mongodata:
+
+
 
