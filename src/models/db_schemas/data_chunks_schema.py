@@ -12,10 +12,7 @@ class DataChunkSchema(BaseModel):
     chunk_metadata: dict = Field(..., description="Additional metadata about the chunk")
     chunk_order: int = Field(..., gt=0)
     chunk_project_id: ObjectId
-
-    vector_embedding: Optional[List[float]] = Field(
-        default=None, description="The vector embedding of the chunk"
-    )
+    chunk_asset_id: ObjectId
 
     class Config:
         arbitrary_types_allowed = True
