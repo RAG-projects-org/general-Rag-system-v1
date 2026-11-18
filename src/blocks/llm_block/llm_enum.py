@@ -6,7 +6,22 @@ class LLMENum(Enum):
     COHERE = "cohere"
 
 
-class OpenAiEnum(Enum):
+class GeneralChatEnum(Enum):
     SYSTEM = "system"
     USER = "user"
     ASSISTANT = "assistant"
+
+
+class GeminiChatEnum(Enum):
+    USER = "user"
+    MODEL = "model"
+
+
+class CoHereEnums(Enum):
+    DOCUMENT = "search_document"
+    QUERY = "search_query"
+
+
+class DocumentTypeEnum(Enum):
+    DOCUMENT = "document"
+    QUERY = "query"

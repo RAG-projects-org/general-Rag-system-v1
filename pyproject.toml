@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "aiofiles>=25.1.0",
+    "cohere>=7.3.1",
     "fastapi>=0.162.5",
     "google-genai>=3.5.0",
     "langchain-community>=0.4.2",

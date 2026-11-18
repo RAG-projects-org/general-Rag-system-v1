@@ -1,7 +1,7 @@
 from botocore import response
 import logging
 from src.blocks.llm_block.llm_interface import LLMInterface
-from src.blocks.llm_block.llm_enum import OpenAiEnum
+from src.blocks.llm_block.llm_enum import GeneralChatEnum
 
 from openai import OpenAI
 from loguru import logger
@@ -56,7 +56,7 @@ class OpenAiProvider(LLMInterface):
         temperature = temperature if temperature else self.default_temperature
 
         chat_history.append(
-            self.contruct_prompt(prompt=prompt, role=OpenAiEnum.USER.value)
+            self.contruct_prompt(prompt=prompt, role=GeneralChatEnum.USER.value)
         )
 
         response = self.client.chat.completions.create(
@@ -87,7 +87,7 @@ class OpenAiProvider(LLMInterface):
             return None
 
         response = self.client.embeddings.create(
-            input=text, model=self.embedding_model_id
+            input=self._process_text(text), model=self.embedding_model_id
         )
 
         if (
