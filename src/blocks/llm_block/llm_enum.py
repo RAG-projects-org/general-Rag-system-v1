@@ -1,7 +1,7 @@
 from enum import Enum
 
 
-class LLMENum(Enum):
+class LLMProviderENum(Enum):
     OPENAI = "openai"
     GEMINI = "gemini"
     COHERE = "cohere"
