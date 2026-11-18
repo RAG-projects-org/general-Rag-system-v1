@@ -2,6 +2,7 @@ from enum import Enum
 
 
 class LLMENum(Enum):
+    OPENAI = "openai"
     GEMINI = "gemini"
     COHERE = "cohere"
 
