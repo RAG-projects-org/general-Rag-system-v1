@@ -1,0 +1,176 @@
+from typing import List, Optional
+import uuid
+from qdrant_client import QdrantClient, models
+from loguru import logger
+
+from src.blocks.vectordb_block.vectordb_interface import VectorDBInterface
+from src.blocks.vectordb_block.vectordb_enum import DistanceMethodEnums
+
+
+class QdrantProvider(VectorDBInterface):
+    """Qdrant vector database provider implementing VectorDBInterface."""
+
+    def __init__(self, db_path: str, distance_method: str):
+        self.client: Optional[QdrantClient] = None
+        self.db_path = db_path
+
+        if distance_method == DistanceMethodEnums.COSINE.value:
+            self.distance_method = models.Distance.COSINE
+        elif distance_method == DistanceMethodEnums.DOT.value:
+            self.distance_method = models.Distance.DOT
+        else:
+            logger.warning(
+                f"Unknown distance method '{distance_method}', defaulting to COSINE."
+            )
+            self.distance_method = models.Distance.COSINE
+
+    def connect(self):
+        """Connect to the Qdrant database at the configured path."""
+        self.client = QdrantClient(path=self.db_path)
+        logger.info(f"Connected to Qdrant at '{self.db_path}'.")
+
+    def disconnect(self):
+        """Disconnect from the Qdrant database."""
+        self.client = None
+        logger.info("Disconnected from Qdrant.")
+
+    def is_collection_existed(self, collection_name: str) -> bool:
+        """Check whether a collection exists."""
+        return self.client.collection_exists(collection_name=collection_name)
+
+    def list_all_collections(self) -> List:
+        """List all collection names."""
+        return self.client.get_collections()
+
+    def get_collection_info(self, collection_name: str) -> dict:
+        """Return metadata about a collection."""
+        info = self.client.get_collection(collection_name=collection_name)
+        return {
+            "name": collection_name,
+            "vectors_count": info.vectors_count,
+            "points_count": info.points_count,
+            "status": str(info.status),
+        }
+
+    def delete_collection(self, collection_name: str):
+        """Delete a collection by name."""
+        if self.is_collection_existed(collection_name):
+            self.client.delete_collection(collection_name=collection_name)
+            logger.info(f"Deleted collection '{collection_name}'.")
+
+            return True
+
+        return False
+
+    def create_collection(
+        self,
+        collection_name: str,
+        embedding_size: int,
+        do_reset: bool = False,
+    ):
+        """Create a new collection. Optionally reset an existing one first."""
+        if do_reset:
+            self.delete_collection(collection_name)
+
+        if not self.is_collection_existed(collection_name):
+            self.client.create_collection(
+                collection_name=collection_name,
+                vectors_config=models.VectorParams(
+                    size=embedding_size,
+                    distance=self.distance_method,
+                ),
+            )
+            logger.info(
+                f"Created collection '{collection_name}' "
+                f"(size={embedding_size}, distance={self.distance_method})."
+            )
+
+            return True
+
+        return False
+
+    def insert_one(
+        self,
+        collection_name: str,
+        text: str,
+        vector: list,
+        metadata: dict = None,
+        record_id: str = None,
+    ):
+        """Insert a single point into a collection."""
+        if not self.is_collection_existed(collection_name):
+            logger.error(
+                f"Can not insert new record to non-existed collection: {collection_name}"
+            )
+            return False
+
+        point_id = record_id or str(uuid.uuid4())
+        payload = metadata or {}
+        payload["text"] = text
+
+        try:
+            self.client.upsert(
+                collection_name=collection_name,
+                points=[
+                    models.PointStruct(
+                        id=point_id,
+                        vector=vector,
+                        payload=payload,
+                    )
+                ],
+            )
+        except Exception as e:
+            logger.error(f"Error while inserting one record: {e}")
+            return False
+
+        return True
+
+    def insert_many(
+        self,
+        collection_name: str,
+        texts: list,
+        vectors: list,
+        metadata: list = None,
+        record_ids: list = None,
+        batch_size: int = 50,
+    ):
+        """Insert multiple points in batches."""
+        for start in range(0, len(texts), batch_size):
+            end = min(start + batch_size, len(texts))
+            batch_points = []
+
+            for idx in range(start, end):
+                point_id = record_ids[idx] if record_ids else str(uuid.uuid4())
+                payload = metadata[idx] if metadata else {}
+                payload["text"] = texts[idx]
+
+                batch_points.append(
+                    models.PointStruct(
+                        id=point_id,
+                        vector=vectors[idx],
+                        payload=payload,
+                    )
+                )
+
+            try:
+                self.client.upsert(
+                    collection_name=collection_name,
+                    points=batch_points,
+                )
+            except Exception as e:
+                logger.error(f"Error while inserting batch: {e}")
+                return False
+
+        logger.info(f"Inserted {len(texts)} points into '{collection_name}'.")
+
+        return True
+
+    def search_by_vector(self, collection_name: str, vector: list, limit: int):
+        """Search for the nearest vectors in a collection."""
+        results = self.client.query_points(
+            collection_name=collection_name,
+            query=vector,
+            limit=limit,
+        )
+
+        return results.points
