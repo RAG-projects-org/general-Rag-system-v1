@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, UploadFile, status, Request, File
 from fastapi.responses import JSONResponse
 from src.helpers.config import Settings, get_settings
 from loguru import logger
-from src.routes.schemas.nlp_route_schema import PushRequestSchema
+from src.routes.schemas.nlp_route_schema import PushRequestSchema, SearchRequestSchema
 from src.models.project_data_base_model import ProjectDataBaseModel
 from src.models.chunk_data_base_model import ChunkDataBaseModel
 from src.controllers import NLPController
@@ -105,5 +105,46 @@ async def get_project_index_info(request: Request, project_id: str):
         content={
             "message": "Project index info",
             "index_info": index_info,
+        },
+    )
+
+
+@nlp_router.post("/index/search/{project_id}")
+async def search_project_index(
+    request: Request, project_id: str, search_request: SearchRequestSchema
+):
+    project_model = await ProjectDataBaseModel.create_instance(
+        db_client=request.app.state.db_client
+    )
+
+    project = await project_model.get_project_or_create_one(project_id=project_id)
+
+    if not project:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "Project not found"},
+        )
+
+    nlp_controller = NLPController(
+        vector_db_client=request.app.state.vector_db_client,
+        generation_client=request.app.state.generation_client,
+        embedding_client=request.app.state.embedding_client,
+    )
+
+    search_results = nlp_controller.search_vector_db(
+        project=project, query=search_request.query, top_k=search_request.top_k
+    )
+
+    if not search_results:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "No search results found"},
+        )
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "message": "Project search results",
+            "search_results": search_results,
         },
     )

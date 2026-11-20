@@ -74,3 +74,27 @@ class NLPController(BaseController):
             return 0
 
         return len(chunks)
+
+    def search_vector_db(
+        self,
+        project: ProjectSchema,
+        query: str,
+        top_k: int = 5,
+    ):
+        collection_name = self.create_collection_name(project.project_id)
+        vector = self.embedding_client.embed_text(
+            query, document_type=DocumentTypeEnum.QUERY.value
+        )
+        if not vector:
+            logger.error("Failed to generate embedding for query")
+            return False
+
+        search_results = self.vector_db_client.search_by_vector(
+            collection_name, vector=vector, limit=top_k
+        )
+
+        if not search_results:
+            logger.error("Failed to search in vector db")
+            return False
+
+        return json.loads(json.dumps(search_results, default=lambda x: x.__dict__))
