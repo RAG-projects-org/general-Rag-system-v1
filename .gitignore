@@ -220,6 +220,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 files
+database
+collection
 
 main_test.py
 
