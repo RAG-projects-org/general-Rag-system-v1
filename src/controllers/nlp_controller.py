@@ -5,6 +5,7 @@ from src.models.db_schemas.data_chunks_schema import DataChunkSchema
 from src.blocks.llm_block.llm_enum import DocumentTypeEnum
 from typing import List
 from loguru import logger
+import json
 
 
 class NLPController(BaseController):
@@ -24,7 +25,8 @@ class NLPController(BaseController):
 
     def get_vector_db_collection_info(self, project: ProjectSchema):
         collection_name = self.create_collection_name(project.project_id)
-        return self.vector_db_client.get_collection_info(collection_name)
+        collection_info = self.vector_db_client.get_collection_info(collection_name)
+        return json.loads(json.dumps(collection_info, default=lambda x: x.__dict__))
 
     def index_into_vector_db(
         self,

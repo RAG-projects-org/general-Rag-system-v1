@@ -45,12 +45,7 @@ class QdrantProvider(VectorDBInterface):
     def get_collection_info(self, collection_name: str) -> dict:
         """Return metadata about a collection."""
         info = self.client.get_collection(collection_name=collection_name)
-        return {
-            "name": collection_name,
-            "vectors_count": info.vectors_count,
-            "points_count": info.points_count,
-            "status": str(info.status),
-        }
+        return info
 
     def delete_collection(self, collection_name: str):
         """Delete a collection by name."""
