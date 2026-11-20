@@ -145,6 +145,8 @@ async def search_project_index(
         status_code=status.HTTP_200_OK,
         content={
             "message": "Project search results",
-            "search_results": search_results,
+            "search_results": [
+                search_result.dict() for search_result in search_results
+            ],
         },
     )

@@ -5,6 +5,7 @@ from loguru import logger
 
 from src.blocks.vectordb_block.vectordb_interface import VectorDBInterface
 from src.blocks.vectordb_block.vectordb_enum import DistanceMethodEnums
+from src.models.db_schemas.data_chunks_schema import RetrievedDocumentSchema
 
 
 class QdrantProvider(VectorDBInterface):
@@ -201,4 +202,18 @@ class QdrantProvider(VectorDBInterface):
             limit=limit,
         )
 
-        return results.points
+        results = results.points
+
+        if not results:
+            return []
+
+        retrieved_documents = []
+        for point in results:
+            retrieved_documents.append(
+                RetrievedDocumentSchema(
+                    text=point.payload["text"],
+                    score=point.score,
+                )
+            )
+
+        return retrieved_documents
