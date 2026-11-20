@@ -10,12 +10,12 @@ class VectorDbProviderFactory:
 
     def create(self, provider_name: str):
         """Get the vector database provider"""
-        if provider_name == VectorDBEnums.QDRANTe.value:
-            db_patht = self.base_controller.get_database_path(
+        if provider_name == VectorDBEnums.QDRANT.value:
+            db_path = self.base_controller.get_database_path(
                 self.config.VECTOR_DB_PATH
             )
             return QdrantProvider(
-                db_path=db_patht, distance_method=self.config.VECTOR_DB_DISTANCE_METHOD
+                db_path=str(db_path), distance_method=self.config.VECTOR_DB_DISTANCE_METHOD
             )
         else:
             raise ValueError(f"Provider '{provider_name}' is not supported")

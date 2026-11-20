@@ -1,0 +1,78 @@
+from fastapi import APIRouter, Depends, UploadFile, status, Request, File
+from fastapi.responses import JSONResponse
+from src.helpers.config import Settings, get_settings
+from loguru import logger
+from src.routes.schemas.nlp_route_schema import PushRequestSchema
+from src.models.project_data_base_model import ProjectDataBaseModel
+from src.models.chunk_data_base_model import ChunkDataBaseModel
+from src.controllers import NLPController
+from bson import ObjectId
+
+nlp_router = APIRouter(prefix="/api/v1/nlp", tags=["api_v1", "NLP"])
+
+
+@nlp_router.post("/index/push/{project_id}")
+async def index_project(
+    request: Request, project_id: str, push_request: PushRequestSchema
+):
+    project_model = await ProjectDataBaseModel.create_instance(
+        db_client=request.app.state.db_client
+    )
+
+    chunk_model = await ChunkDataBaseModel.create_instance(
+        db_client=request.app.state.db_client,
+    )
+
+    project = await project_model.get_project_or_create_one(project_id=project_id)
+
+    if not project:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "Project not found"},
+        )
+
+    nlp_controller = NLPController(
+        vector_db_client=request.app.state.vector_db_client,
+        generation_client=request.app.state.generation_client,
+        embedding_client=request.app.state.embedding_client,
+    )
+
+    has_records = True
+    page_no = 1
+    inserted_chunks_count = 0
+
+    while has_records:
+        page_chunks = await chunk_model.get_project_chunks(
+            project_id=ObjectId(project.id), page_no=page_no, page_size=50
+        )
+
+        if not page_chunks:
+            has_records = False
+            break
+
+        should_reset = push_request.do_reset if page_no == 1 else False
+
+        is_inserted = nlp_controller.index_into_vector_db(
+            project=project,
+            chunks=page_chunks,
+            do_reset=should_reset,
+        )
+
+        if not is_inserted:
+            logger.warning(f"Failed to index project {project_id}")
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"message": "Failed to index project"},
+            )
+
+        logger.info(f"Inserted {is_inserted} chunks into vector database")
+        inserted_chunks_count += is_inserted
+        page_no += 1
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "message": "Project indexed successfully",
+            "inserted_chunks_count": inserted_chunks_count,
+        },
+    )

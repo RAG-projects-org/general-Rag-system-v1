@@ -72,6 +72,25 @@ class QdrantProvider(VectorDBInterface):
         if do_reset:
             self.delete_collection(collection_name)
 
+        if self.is_collection_existed(collection_name):
+            try:
+                info = self.client.get_collection(collection_name=collection_name)
+                existing_size = None
+                vectors_config = info.config.params.vectors
+                if hasattr(vectors_config, "size"):
+                    existing_size = vectors_config.size
+                elif isinstance(vectors_config, dict) and "" in vectors_config:
+                    existing_size = getattr(vectors_config[""], "size", None)
+
+                if existing_size and existing_size != embedding_size:
+                    logger.warning(
+                        f"Existing collection '{collection_name}' vector size ({existing_size}) "
+                        f"does not match requested embedding size ({embedding_size}). Recreating collection."
+                    )
+                    self.delete_collection(collection_name)
+            except Exception as e:
+                logger.warning(f"Could not verify existing collection dimension: {e}")
+
         if not self.is_collection_existed(collection_name):
             self.client.create_collection(
                 collection_name=collection_name,
@@ -89,6 +108,18 @@ class QdrantProvider(VectorDBInterface):
 
         return False
 
+    @staticmethod
+    def _format_point_id(point_id: Optional[str | int | uuid.UUID]) -> str | int:
+        """Format point ID to ensure it is a valid UUID string or integer for Qdrant."""
+        if point_id is None:
+            return str(uuid.uuid4())
+        if isinstance(point_id, int):
+            return point_id
+        try:
+            return str(uuid.UUID(str(point_id)))
+        except (ValueError, AttributeError):
+            return str(uuid.uuid5(uuid.NAMESPACE_OID, str(point_id)))
+
     def insert_one(
         self,
         collection_name: str,
@@ -104,7 +135,7 @@ class QdrantProvider(VectorDBInterface):
             )
             return False
 
-        point_id = record_id or str(uuid.uuid4())
+        point_id = self._format_point_id(record_id)
         payload = metadata or {}
         payload["text"] = text
 
@@ -140,7 +171,9 @@ class QdrantProvider(VectorDBInterface):
             batch_points = []
 
             for idx in range(start, end):
-                point_id = record_ids[idx] if record_ids else str(uuid.uuid4())
+                point_id = self._format_point_id(
+                    record_ids[idx] if record_ids else None
+                )
                 payload = metadata[idx] if metadata else {}
                 payload["text"] = texts[idx]
 

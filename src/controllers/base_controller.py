@@ -22,6 +22,6 @@ class BaseController:
         database_path = Path(self.database_dir) / db_name
 
         if not os.path.exists(database_path):
-            os.makedirs(database_path)
+            os.makedirs(database_path, exist_ok=True)
 
-            return database_path
+        return database_path
