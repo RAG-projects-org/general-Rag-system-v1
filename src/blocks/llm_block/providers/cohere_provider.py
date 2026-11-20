@@ -119,12 +119,23 @@ class CohereProvider(LLMInterface):
         if document_type == DocumentTypeEnum.QUERY:
             input_type = CoHereEnums.QUERY.value
 
-        response = self.client.embed(
-            model=self.embedding_model_id,
-            texts=[self._process_text(text)],
-            input_type=input_type,
-            embedding_types=["float"],
-        )
+        embed_kwargs = {
+            "model": self.embedding_model_id,
+            "texts": [self._process_text(text)],
+            "input_type": input_type,
+            "embedding_types": ["float"],
+        }
+        if self.embedding_size:
+            embed_kwargs["output_dimension"] = self.embedding_size
+
+        try:
+            response = self.client.embed(**embed_kwargs)
+        except Exception as e:
+            if self.embedding_size and "output_dimension" in str(e).lower():
+                embed_kwargs.pop("output_dimension", None)
+                response = self.client.embed(**embed_kwargs)
+            else:
+                raise
 
         if (
             not response
@@ -135,7 +146,11 @@ class CohereProvider(LLMInterface):
             logger.error("Error: Embed text failed from Cohere")
             return None
 
-        return response.embeddings.float[0]
+        embedding = response.embeddings.float[0]
+        if self.embedding_size is None or len(embedding) != self.embedding_size:
+            self.embedding_size = len(embedding)
+
+        return embedding
 
     def contruct_prompt(self, prompt: str, role: str):
         """

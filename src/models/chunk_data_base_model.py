@@ -62,3 +62,18 @@ class ChunkDataBaseModel(BaseDataBaseModel):
         result = await self.collection.delete_many({"chunk_project_id": project_id})
 
         return result.deleted_count
+
+    async def get_project_chunks(
+        self, project_id: ObjectId, page_no: int = 1, page_size: int = 100
+    ):
+        skip = (page_no - 1) * page_size
+        limit = page_size
+
+        cursor = (
+            self.collection.find({"chunk_project_id": project_id})
+            .skip(skip)
+            .limit(limit)
+        )
+        chunks = await cursor.to_list(length=limit)
+
+        return [DataChunkSchema(**chunk) for chunk in chunks]

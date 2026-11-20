@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     GENERATION_DAFAULT_MAX_TOKENS: int = None
     GENERATION_DAFAULT_TEMPERATURE: float = None
 
+    # Vector DB config
+    VECTOR_DB_PROVIDER: str
+    VECTOR_DB_PATH: str
+    VECTOR_DB_DISTANCE_METHOD: str
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

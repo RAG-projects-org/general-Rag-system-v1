@@ -1,5 +1,3 @@
-from botocore import response
-import logging
 from src.blocks.llm_block.llm_interface import LLMInterface
 from src.blocks.llm_block.llm_enum import GeneralChatEnum
 

@@ -6,8 +6,13 @@ from pymongo import AsyncMongoClient
 from src.helpers.config import get_settings
 from src.routes.base_router import base_router
 from src.routes.data_router import data_router
+from src.routes.nlp_router import nlp_router
+
 
 from src.blocks.llm_block.llm_provider_factory import LLMProviderFactory
+from src.blocks.vectordb_block.vectordb_provider_factory import VectorDbProviderFactory
+
+from loguru import logger
 
 
 @asynccontextmanager
@@ -24,6 +29,9 @@ async def lifespan(app: FastAPI):
     app.state.db_client = client[settings.MONGODB_DATABASE]
 
     llm_provider_factory = LLMProviderFactory(settings)  # --- Generation Client ---
+    vectordb_provider_factory = VectorDbProviderFactory(
+        settings
+    )  # --- Vector DB Client ---
 
     # Generation Client
     app.state.generation_client = llm_provider_factory.create(
@@ -37,18 +45,28 @@ async def lifespan(app: FastAPI):
     app.state.embedding_client = llm_provider_factory.create(
         provider=settings.EMBEDDING_PROVIDER
     )
-    app.state.embedding_client.set_generation_model(
+    app.state.embedding_client.set_embedding_model(
         model_id=settings.EMBEDDING_MODEL_ID,
         embedding_size=settings.EMBEDDING_MODEL_SIZE,
     )
 
+    # Vector DB Client
+    app.state.vector_db_client = vectordb_provider_factory.create(
+        provider_name=settings.VECTOR_DB_PROVIDER
+    )
+
+    app.state.vector_db_client.connect()
+
     yield
 
     # Shutdown
-    await client.close()
+    await app.state.mongodb_conn.close()
+    logger.info("Mongo connection close")
+    app.state.vector_db_client.disconnect()
 
 
 app = FastAPI(lifespan=lifespan)
 
 app.include_router(base_router)
 app.include_router(data_router)
+app.include_router(nlp_router)
