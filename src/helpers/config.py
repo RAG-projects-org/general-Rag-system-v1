@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     VECTOR_DB_PATH: str
     VECTOR_DB_DISTANCE_METHOD: str
 
+    ######### prompt templates config #############    ###
+    DEFAULT_LANG: str
+    PRIMARY_LANG: str
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

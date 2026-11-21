@@ -11,6 +11,7 @@ from src.routes.nlp_router import nlp_router
 
 from src.blocks.llm_block.llm_provider_factory import LLMProviderFactory
 from src.blocks.vectordb_block.vectordb_provider_factory import VectorDbProviderFactory
+from src.blocks.llm_block.templates.template_parser import TemplateParser
 
 from loguru import logger
 
@@ -56,6 +57,10 @@ async def lifespan(app: FastAPI):
     )
 
     app.state.vector_db_client.connect()
+
+    app.state.template_parser = TemplateParser(
+        default_language=settings.DEFAULT_LANG, language=settings.PRIMARY_LANG
+    )
 
     yield
 

@@ -16,6 +16,8 @@ class GeneralChatEnum(Enum):
 class GeminiChatEnum(Enum):
     USER = "user"
     MODEL = "model"
+    SYSTEM = "system"
+    ASSISTANT = "model"
 
 
 class CoHereEnums(Enum):

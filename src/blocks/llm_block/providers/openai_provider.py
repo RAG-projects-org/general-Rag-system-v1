@@ -24,6 +24,8 @@ class OpenAiProvider(LLMInterface):
         self.embedding_model_id = None
         self.embedding_size = None
 
+        self.enums = GeneralChatEnum
+
         self.client = OpenAI(api_key=self.api_key, base_url=self.api_url)
 
     def set_generation_model(self, model_id: str):
@@ -100,7 +102,7 @@ class OpenAiProvider(LLMInterface):
         return response.data[0].embedding
 
     def contruct_prompt(self, prompt: str, role: str):
-        return {"role": role, "content": self._process_text(prompt)}
+        return {"role": role, "content": prompt.strip()}
 
     def _process_text(self, text: str):
         return text[: self.default_input_max_characters].strip()
