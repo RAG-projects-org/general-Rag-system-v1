@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     DEFAULT_LANG: str
     PRIMARY_LANG: str
 
+    # PostGres credentials
+    POSTGRES_PASSWORD: str
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

@@ -15,12 +15,28 @@ services:
     networks:
       - backend
     restart: always
+  
+  pgvector:
+    image: pgvector/pgvector:0.8.7-pg19-trixie
+    container_name: pgvector
+    ports:
+      - "${PGVECTOR_PORT:-5433}:5432"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pgvectordata:/var/lib/postgresql/data
+    networks:
+      - backend
+    restart: always
+
 
 networks:
   backend:
 
 volumes:
   mongodata:
+  pgvectordata:
 
 
 
