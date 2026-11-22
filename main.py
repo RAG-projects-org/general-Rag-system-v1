@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from pymongo import AsyncMongoClient
+from sqlalchemy.ext.asyncio import create_async_engine , AsyncSession
+from sqlalchemy.orm import sessionmaker
 
 from src.helpers.config import get_settings
 from src.routes.base_router import base_router
@@ -21,13 +22,18 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
 
     # Startup
-    client = AsyncMongoClient(settings.MONGODB_URL)
+    postgres_async_engine = create_async_engine(
+        url=f"postgresql+asyncpg://{settings.POSTGRES_USERNAME}:{settings.POSTGRES_PASSWORD}@{settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}/{settings.POSTGRES_MAIN_DB}",
+        echo=True,
+    )
 
     # Verify connection
-    await client.admin.command("ping")
+    await postgres_async_engine.connect()
 
-    app.state.mongodb_conn = client
-    app.state.db_client = client[settings.MONGODB_DATABASE]
+    app.state.postgres_async_engine = postgres_async_engine
+    app.state.db_client = sessionmaker(
+        bind=postgres_async_engine, class_=AsyncSession, expire_on_commit=False
+    )
 
     llm_provider_factory = LLMProviderFactory(settings)  # --- Generation Client ---
     vectordb_provider_factory = VectorDbProviderFactory(
@@ -65,7 +71,7 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
-    await app.state.mongodb_conn.close()
+    await app.state.postgres_async_engine.dispose()
     logger.info("Mongo connection close")
     app.state.vector_db_client.disconnect()
 

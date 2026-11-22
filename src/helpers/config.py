@@ -12,12 +12,6 @@ class Settings(BaseSettings):
     FILE_MAX_SIZE: int
     FILE_DEFAULT_CHUNK_SIZE: int
 
-    MONGODB_PORT: str
-    MONGODB_DATABASE: str
-    MONGO_INITDB_ROOT_USERNAME: str
-    MONGO_INITDB_ROOT_PASSWORD: str
-    MONGODB_URL: str
-
     GENERATION_PROVIDER: str
     EMBEDDING_PROVIDER: str
 
@@ -45,7 +39,12 @@ class Settings(BaseSettings):
     PRIMARY_LANG: str
 
     # PostGres credentials
+    POSTGRES_USERNAME: str
     POSTGRES_PASSWORD: str
+    POSTGRES_HOST: str
+    POSTGRES_PORT: str
+    POSTGRES_MAIN_DB: str
+  
 
     model_config = SettingsConfigDict(
         env_file=".env",
