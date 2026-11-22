@@ -30,7 +30,12 @@ class GeminiProvider(LLMInterface):
         self.embedding_model_id: str | None = None
         self.embedding_size: int | None = None
 
-        self.client = genai.Client(api_key=self.api_key)
+        self.enums = GeminiChatEnum
+
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options={"api_version": "v1beta"},
+        )
 
     def set_generation_model(self, model_id: str):
         """Set the model identifier used for text generation."""
@@ -44,7 +49,7 @@ class GeminiProvider(LLMInterface):
     def generate_text(
         self,
         prompt: str,
-        chat_history: list = [],
+        chat_history: list = None,
         max_output_tokens: int = None,
         temperature: float = None,
     ):
@@ -73,21 +78,48 @@ class GeminiProvider(LLMInterface):
         )
         temperature = temperature if temperature else self.default_temperature
 
+        if chat_history is None:
+            chat_history = []
+
         chat_history.append(
             self.contruct_prompt(prompt=prompt, role=GeminiChatEnum.USER.value)
         )
 
-        response = self.client.models.generate_content(
-            model=self.generation_model_id,
-            contents=chat_history,
-            config=types.GenerateContentConfig(
-                max_output_tokens=max_output_tokens,
-                temperature=temperature,
-            ),
-        )
+        # Gemini requires system instructions to be passed via GenerateContentConfig,
+        # and only 'user' or 'model' roles are allowed in contents.
+        system_instruction = None
+        contents = []
+
+        for turn in chat_history:
+            role = turn.get("role")
+            if role in (GeminiChatEnum.SYSTEM.value, "system"):
+                parts = turn.get("parts", [])
+                texts = [
+                    p.get("text", "") if isinstance(p, dict) else str(p) for p in parts
+                ]
+                system_instruction = "\n".join(filter(None, texts))
+            else:
+                contents.append(turn)
+
+        config_params = {
+            "max_output_tokens": max_output_tokens,
+            "temperature": temperature,
+        }
+        if system_instruction:
+            config_params["system_instruction"] = system_instruction
+
+        try:
+            response = self.client.models.generate_content(
+                model=self.generation_model_id,
+                contents=contents,
+                config=types.GenerateContentConfig(**config_params),
+            )
+        except Exception as e:
+            logger.error(f"Error while generating text with Gemini: {e}")
+            return None
 
         if not response or not response.text:
-            logger.error("Error while generating text with Gemini")
+            logger.error(f"Error while generating text with Gemini: empty response (response={response})")
             return None
 
         return response.text
@@ -117,11 +149,15 @@ class GeminiProvider(LLMInterface):
                 output_dimensionality=self.embedding_size,
             )
 
-        response = self.client.models.embed_content(
-            model=self.embedding_model_id,
-            contents=self._process_text(text),
-            config=embed_config,
-        )
+        try:
+            response = self.client.models.embed_content(
+                model=self.embedding_model_id,
+                contents=self._process_text(text),
+                config=embed_config,
+            )
+        except Exception as e:
+            logger.error(f"Error while embedding text with Gemini: {e}")
+            return None
 
         if (
             not response
@@ -149,7 +185,7 @@ class GeminiProvider(LLMInterface):
         """
         return {
             "role": role,
-            "parts": [{"text": self._process_text(prompt)}],
+            "parts": [{"text": prompt.strip()}],
         }
 
     def _process_text(self, text: str) -> str:

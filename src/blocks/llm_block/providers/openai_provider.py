@@ -24,7 +24,12 @@ class OpenAiProvider(LLMInterface):
         self.embedding_model_id = None
         self.embedding_size = None
 
-        self.client = OpenAI(api_key=self.api_key, base_url=self.api_url)
+        self.enums = GeneralChatEnum
+
+        self.client = OpenAI(
+            api_key=self.api_key,
+            base_url=self.api_url if self.api_url and len(self.api_url) > 0 else None,
+        )
 
     def set_generation_model(self, model_id: str):
         self.generation_model_id = model_id

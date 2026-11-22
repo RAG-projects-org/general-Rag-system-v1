@@ -35,6 +35,7 @@ async def index_project(
         vector_db_client=request.app.state.vector_db_client,
         generation_client=request.app.state.generation_client,
         embedding_client=request.app.state.embedding_client,
+        template_parser=request.app.state.template_parser,
     )
 
     has_records = True
@@ -96,6 +97,7 @@ async def get_project_index_info(request: Request, project_id: str):
         vector_db_client=request.app.state.vector_db_client,
         generation_client=request.app.state.generation_client,
         embedding_client=request.app.state.embedding_client,
+        template_parser=request.app.state.template_parser,
     )
 
     index_info = nlp_controller.get_vector_db_collection_info(project=project)
@@ -129,6 +131,7 @@ async def search_project_index(
         vector_db_client=request.app.state.vector_db_client,
         generation_client=request.app.state.generation_client,
         embedding_client=request.app.state.embedding_client,
+        template_parser=request.app.state.template_parser,
     )
 
     search_results = nlp_controller.search_vector_db(
@@ -145,6 +148,52 @@ async def search_project_index(
         status_code=status.HTTP_200_OK,
         content={
             "message": "Project search results",
-            "search_results": search_results,
+            "search_results": [
+                search_result.dict() for search_result in search_results
+            ],
+        },
+    )
+
+
+@nlp_router.post("/index/answer/{project_id}")
+async def answer_project_index(
+    request: Request, project_id: str, search_request: SearchRequestSchema
+):
+    project_model = await ProjectDataBaseModel.create_instance(
+        db_client=request.app.state.db_client
+    )
+
+    project = await project_model.get_project_or_create_one(project_id=project_id)
+
+    if not project:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "Project not found"},
+        )
+
+    nlp_controller = NLPController(
+        vector_db_client=request.app.state.vector_db_client,
+        generation_client=request.app.state.generation_client,
+        embedding_client=request.app.state.embedding_client,
+        template_parser=request.app.state.template_parser,
+    )
+
+    query_results, full_prompt, chat_history = nlp_controller.answer_rag_question(
+        project=project, query=search_request.query, top_k=search_request.top_k
+    )
+
+    if not query_results:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "RAG answer error"},
+        )
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "message": "RAG answer",
+            "query_results": query_results,
+            "full_prompt": full_prompt,
+            "chat_history": chat_history,
         },
     )

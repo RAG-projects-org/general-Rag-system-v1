@@ -9,12 +9,15 @@ import json
 
 
 class NLPController(BaseController):
-    def __init__(self, vector_db_client, generation_client, embedding_client):
+    def __init__(
+        self, vector_db_client, generation_client, embedding_client, template_parser
+    ):
         super().__init__()
 
         self.vector_db_client = vector_db_client
         self.generation_client = generation_client
         self.embedding_client = embedding_client
+        self.template_parser = template_parser
 
     def create_collection_name(self, project_id: str):
         return f"collection_{project_id}".strip()
@@ -97,4 +100,53 @@ class NLPController(BaseController):
             logger.error("Failed to search in vector db")
             return False
 
-        return json.loads(json.dumps(search_results, default=lambda x: x.__dict__))
+        return search_results
+
+    def answer_rag_question(
+        self,
+        project: ProjectSchema,
+        query: str,
+        top_k: int = 5,
+    ):
+        answer, full_prompt, chat_history = None, None, None
+        # search in vector db
+        search_results = self.search_vector_db(project, query, top_k)
+        if not search_results:
+            return answer, full_prompt, chat_history
+
+        # constract llm prompt
+        system_prompt = self.template_parser.get(
+            "rag",
+            "system_prompt",
+        )
+
+        documents_prompts = "\n".join(
+            [
+                self.template_parser.get(
+                    "rag",
+                    "documents_prompt",
+                    {"chunk_text": search_result.text, "doc_num": index + 1},
+                )
+                for index, search_result in enumerate(search_results)
+            ]
+        )
+
+        footer_prompt = self.template_parser.get(
+            "rag", "footer_prompt", {"query": query}
+        )
+
+        system_role = (
+            self.generation_client.enums.SYSTEM.value
+            if hasattr(self.generation_client.enums, "SYSTEM")
+            else "system"
+        )
+        chat_history = [
+            self.generation_client.contruct_prompt(
+                prompt=system_prompt, role=system_role
+            )
+        ]
+
+        full_prompt = "\n".join([documents_prompts, footer_prompt])
+        # generate the answer
+        answer = self.generation_client.generate_text(full_prompt, chat_history)
+        return answer, full_prompt, chat_history

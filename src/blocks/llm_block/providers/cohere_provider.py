@@ -29,6 +29,8 @@ class CohereProvider(LLMInterface):
         self.embedding_model_id: str | None = None
         self.embedding_size: int | None = None
 
+        self.enums = GeneralChatEnum
+
         self.client = cohere.ClientV2(api_key=self.api_key)
 
     def set_generation_model(self, model_id: str):
@@ -165,7 +167,7 @@ class CohereProvider(LLMInterface):
         Returns:
             Dict matching the Cohere V2 message schema.
         """
-        return {"role": role, "content": self._process_text(prompt)}
+        return {"role": role, "content": prompt.strip()}
 
     def _process_text(self, text: str) -> str:
         """Truncate and strip text to the configured max character limit."""
