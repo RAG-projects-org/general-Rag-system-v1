@@ -1,5 +1,5 @@
 from .base_data_base_model import BaseDataBaseModel
-from .db_schemas.data_chunks_schema import DataChunkSchema
+from .db_schemas.rag_data_postgres.schemas import Chunks as DataChunkSchema
 from .enums.data_base_enum import DataBaseEnum
 from bson.objectid import ObjectId
 from pymongo import InsertOne
@@ -33,7 +33,7 @@ class ChunkDataBaseModel(BaseDataBaseModel):
         result = await self.collection.insert_one(
             chunk.model_dump(by_alias=True, exclude_none=True)
         )
-        chunk.id = result.inserted_id
+        chunk.chunk_id = result.inserted_id
         return chunk
 
     # all chunkfind

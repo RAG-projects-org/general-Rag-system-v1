@@ -18,3 +18,14 @@ class Projects(Base):
 
     assets = relationship("Assets", back_populates="project", cascade="all, delete-orphan")
     chunks = relationship("Chunks", back_populates="project", cascade="all, delete-orphan")
+
+    @property
+    def id(self):
+        return self.project_id
+
+    @classmethod
+    def get_indexes(cls):
+        return [
+            {"key": [("project_id", 1)], "name": "project_id_index_1", "unique": True}
+        ]
+

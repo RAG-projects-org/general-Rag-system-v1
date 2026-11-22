@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import List
-from src.models.db_schemas.data_chunks_schema import RetrievedDocumentSchema
+from src.models.db_schemas.rag_data_postgres.schemas import RetrievedDocumentSchema
 
 
 class VectorDBInterface(ABC):

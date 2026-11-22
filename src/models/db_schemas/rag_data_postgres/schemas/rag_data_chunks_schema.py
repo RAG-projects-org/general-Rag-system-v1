@@ -34,6 +34,21 @@ class Chunks(Base):
         Index("ix_chunk_asset_id", chunk_asset_id),
     )
 
+    @property
+    def id(self):
+        return self.chunk_id
+
+    @classmethod
+    def get_indexes(cls):
+        return [
+            {
+                "key": [("chunk_project_id", 1)],
+                "name": "chunk_project_id_index_1",
+                "unique": False,
+            }
+        ]
+
+
 
 class RetrievedDocumentSchema(BaseModel):
     text: str

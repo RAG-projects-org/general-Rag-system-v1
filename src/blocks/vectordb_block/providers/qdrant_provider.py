@@ -5,7 +5,7 @@ from loguru import logger
 
 from src.blocks.vectordb_block.vectordb_interface import VectorDBInterface
 from src.blocks.vectordb_block.vectordb_enum import DistanceMethodEnums
-from src.models.db_schemas.data_chunks_schema import RetrievedDocumentSchema
+from src.models.db_schemas.rag_data_postgres.schemas import RetrievedDocumentSchema
 
 
 class QdrantProvider(VectorDBInterface):

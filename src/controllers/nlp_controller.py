@@ -1,7 +1,6 @@
 from .base_controller import BaseController
 from src.routes.schemas.nlp_route_schema import PushRequestSchema
-from src.models.db_schemas.project_schema import ProjectSchema
-from src.models.db_schemas.data_chunks_schema import DataChunkSchema
+from src.models.db_schemas.rag_data_postgres.schemas import Projects, Chunks
 from src.blocks.llm_block.llm_enum import DocumentTypeEnum
 from typing import List
 from loguru import logger
@@ -22,19 +21,19 @@ class NLPController(BaseController):
     def create_collection_name(self, project_id: str):
         return f"collection_{project_id}".strip()
 
-    def reset_vector_db_collection(self, project: ProjectSchema):
+    def reset_vector_db_collection(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
         return self.vector_db_client.delete_collection(collection_name)
 
-    def get_vector_db_collection_info(self, project: ProjectSchema):
+    def get_vector_db_collection_info(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
         collection_info = self.vector_db_client.get_collection_info(collection_name)
         return json.loads(json.dumps(collection_info, default=lambda x: x.__dict__))
 
     def index_into_vector_db(
         self,
-        project: ProjectSchema,
-        chunks: List[DataChunkSchema],
+        project: Projects,
+        chunks: List[Chunks],
         do_reset: bool = False,
     ):
         # get collection name by project id
@@ -43,7 +42,7 @@ class NLPController(BaseController):
         # manage items
         texts = [chunk.chunk_text for chunk in chunks]
         metadata = [chunk.chunk_metadata for chunk in chunks]
-        ids = [chunk.id for chunk in chunks]
+        ids = [chunk.chunk_id for chunk in chunks]
 
         vectors = [
             self.embedding_client.embed_text(
@@ -80,7 +79,7 @@ class NLPController(BaseController):
 
     def search_vector_db(
         self,
-        project: ProjectSchema,
+        project: Projects,
         query: str,
         top_k: int = 5,
     ):
@@ -104,7 +103,7 @@ class NLPController(BaseController):
 
     def answer_rag_question(
         self,
-        project: ProjectSchema,
+        project: Projects,
         query: str,
         top_k: int = 5,
     ):

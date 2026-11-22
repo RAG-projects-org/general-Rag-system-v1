@@ -7,9 +7,8 @@ from src.controllers import DataController, ProcessController
 from src.models import ResponseSignal
 from src.models.project_data_base_model import ProjectDataBaseModel
 from src.models.chunk_data_base_model import ChunkDataBaseModel
-from src.models.db_schemas.data_chunks_schema import DataChunkSchema
 from src.models.asset_data_base_model import AssetDataBaseModel
-from src.models.db_schemas.asset_schema import AssetSchema
+from src.models.db_schemas.rag_data_postgres.schemas import Chunks, Assets
 from src.models.enums.asset_type_enum import AssetTypeEnum
 
 from src.routes.schemas.data_route_schema import ProcessRequest
@@ -29,7 +28,7 @@ data_router = APIRouter(
 @data_router.post("/upload/{project_id}")
 async def upload_data(
     request: Request,
-    project_id: str,
+    project_id: int,
     file: UploadFile,
     settings: Settings = Depends(get_settings),
 ):
@@ -66,8 +65,8 @@ async def upload_data(
     asset_model = await AssetDataBaseModel.create_instance(
         db_client=request.app.state.db_client
     )
-    asset_schema = AssetSchema(
-        asset_project_id=project.id,
+    asset_schema = Assets(
+        asset_project_id=project.project_id,
         asset_type=AssetTypeEnum.FILE.value,
         asset_name=file_id,
         asset_size=os.path.getsize(file_path),
@@ -82,7 +81,7 @@ async def upload_data(
 
 @data_router.post("/process/{project_id}")
 async def process_endpoint(
-    request: Request, project_id: str, process_request: ProcessRequest
+    request: Request, project_id: int, process_request: ProcessRequest
 ):
     file_id = process_request.file_id
     chunk_size = process_request.chunk_size
@@ -106,16 +105,16 @@ async def process_endpoint(
 
     project_files_ids = {}
     if file_id :
-        asset_record = await asset_model.get_asset_by_name(asset_project_id=project.id, asset_name=file_id)
+        asset_record = await asset_model.get_asset_by_name(asset_project_id=project.project_id, asset_name=file_id)
         if asset_record is None:
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"signal": ResponseSignal.FILE_NOT_FOUND.value},
             )
-        project_files_ids = {str(asset_record.id): str(asset_record.asset_name)}
+        project_files_ids = {str(asset_record.asset_id): str(asset_record.asset_name)}
     else:
-        project_files = await asset_model.get_all_project_assets(asset_project_id=project.id, asset_type=AssetTypeEnum.FILE.value)
-        project_files_ids = {str(file.id): str(file.asset_name) for file in project_files}
+        project_files = await asset_model.get_all_project_assets(asset_project_id=project.project_id, asset_type=AssetTypeEnum.FILE.value)
+        project_files_ids = {str(file.asset_id): str(file.asset_name) for file in project_files}
         
     if len(project_files_ids) == 0:
         return JSONResponse(
@@ -124,8 +123,8 @@ async def process_endpoint(
         )
     
     if do_reset == 1:
-            await chunk_db_model.delete_chunks_by_project_id(project.id)
-            logger.info(f"Chunks deleted for project: {project.id}")
+            await chunk_db_model.delete_chunks_by_project_id(project.project_id)
+            logger.info(f"Chunks deleted for project: {project.project_id}")
             
             
     no_recoreds = 0
@@ -154,12 +153,12 @@ async def process_endpoint(
         
 
         file_chunks_recorder = [
-            DataChunkSchema(
+            Chunks(
                 chunk_text=chunk.page_content,
                 chunk_metadata=chunk.metadata,
                 chunk_order=i + 1,
-                chunk_project_id=project.id,
-                chunk_asset_id=ObjectId(asset_id),
+                chunk_project_id=project.project_id,
+                chunk_asset_id=asset_id,
             ) 
             for i, chunk in enumerate(file_chunks)
         ]

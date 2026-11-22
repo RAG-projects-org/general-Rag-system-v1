@@ -1,5 +1,5 @@
 from .base_data_base_model import BaseDataBaseModel
-from .db_schemas.project_schema import ProjectSchema
+from .db_schemas.rag_data_postgres.schemas import Projects as ProjectSchema
 from .enums.data_base_enum import DataBaseEnum
 
 
