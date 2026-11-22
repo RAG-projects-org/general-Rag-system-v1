@@ -1,59 +1,60 @@
+from typing import List, Tuple
+from sqlalchemy import func, select
+
 from .base_data_base_model import BaseDataBaseModel
 from .db_schemas.rag_data_postgres.schemas import Projects as ProjectSchema
-from .enums.data_base_enum import DataBaseEnum
 
 
 class ProjectDataBaseModel(BaseDataBaseModel):
+    """Repository for PostgreSQL project operations."""
+
     def __init__(self, db_client: object):
         super().__init__(db_client=db_client)
 
-        self.collection = self.db_client[DataBaseEnum.COLLECTION_PROJECT_NAME.value]
-
     @classmethod
-    async def create_instance(cls, db_client: object):
-        instance = cls(db_client)
-        await instance.init_collection()
-        return instance
-
-    async def init_collection(self):
-        all_collections = await self.db_client.list_collection_names()
-        if DataBaseEnum.COLLECTION_PROJECT_NAME.value not in all_collections:
-            self.collection = self.db_client[DataBaseEnum.COLLECTION_PROJECT_NAME.value]
-            indexes = ProjectSchema.get_indexes()
-
-            for index in indexes:
-                await self.collection.create_index(
-                    index.get("key"),
-                    name=index.get("name"),
-                    unique=index.get("unique", True),
-                )
+    async def create_instance(cls, db_client: object) -> "ProjectDataBaseModel":
+        return cls(db_client)
 
     async def create_project(self, project_schema: ProjectSchema) -> ProjectSchema:
-        result = await self.collection.insert_one(
-            project_schema.model_dump(by_alias=True, exclude_none=True)
-        )
-        return project_schema.model_copy(update={"id": result.inserted_id})
+        """Persist a new project record."""
+        async with self.get_session() as session:
+            session.add(project_schema)
+            await session.commit()
+            await session.refresh(project_schema)
+            return project_schema
 
-    async def get_project_or_create_one(self, project_id: str):
-        record = await self.collection.find_one({"project_id": project_id})
+    async def get_project_or_create_one(self, project_id: int) -> ProjectSchema:
+        """Fetch a project by ID, creating it if it does not exist."""
+        async with self.get_session() as session:
+            result = await session.execute(
+                select(ProjectSchema).filter(ProjectSchema.project_id == project_id)
+            )
+            project = result.scalar_one_or_none()
+            if project is None:
+                project = ProjectSchema(project_id=project_id)
+                session.add(project)
+                await session.commit()
+                await session.refresh(project)
+            return project
 
-        if record is None:
-            project = ProjectSchema(project_id=project_id)
-            return await self.create_project(project_schema=project)
+    async def get_all_project(
+        self, page: int = 1, page_size: int = 10
+    ) -> Tuple[List[ProjectSchema], int]:
+        """Return a paginated list of projects and total page count."""
+        async with self.get_session() as session:
+            count_result = await session.execute(
+                select(func.count(ProjectSchema.project_id))
+            )
+            total_docs = count_result.scalar_one()
 
-        return ProjectSchema(**record)
+            total_pages = total_docs // page_size
+            if total_docs % page_size > 0:
+                total_pages += 1
 
-    async def get_all_project(self, page: int = 1, page_size: int = 10):
-        # count total number of d    ocs
-        total_docs = await self.collection.count_documents({})
-
-        # calculate total pages
-        total_pages = total_docs // page_size
-        if total_docs % page_size > 0:
-            total_pages += 1
-
-        cursor = self.collection.find().skip((page - 1) * page_size).limit(page_size)
-
-        project = [ProjectSchema(**project) async for project in cursor]
-
-        return project, total_pages
+            result = await session.execute(
+                select(ProjectSchema)
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+            projects = list(result.scalars().all())
+            return projects, total_pages

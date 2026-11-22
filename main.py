@@ -1,8 +1,11 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import create_async_engine , AsyncSession
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import (
+    create_async_engine,
+    async_sessionmaker,
+    AsyncSession,
+)
 
 from src.helpers.config import get_settings
 from src.routes.base_router import base_router
@@ -27,12 +30,15 @@ async def lifespan(app: FastAPI):
         echo=True,
     )
 
-    # Verify connection
-    await postgres_async_engine.connect()
+    # Verify connection and immediately return it to the pool
+    async with postgres_async_engine.connect():
+        logger.info("PostgreSQL connected successfully")
 
     app.state.postgres_async_engine = postgres_async_engine
-    app.state.db_client = sessionmaker(
-        bind=postgres_async_engine, class_=AsyncSession, expire_on_commit=False
+    app.state.db_client = async_sessionmaker(
+        bind=postgres_async_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
     )
 
     llm_provider_factory = LLMProviderFactory(settings)  # --- Generation Client ---
@@ -72,7 +78,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     await app.state.postgres_async_engine.dispose()
-    logger.info("Mongo connection close")
+    logger.info("PostgreSQL connection closed")
     app.state.vector_db_client.disconnect()
 
 

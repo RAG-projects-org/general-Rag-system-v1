@@ -16,7 +16,6 @@ from src.routes.schemas.data_route_schema import ProcessRequest
 from pathlib import Path
 import aiofiles
 from loguru import logger
-from bson import ObjectId
 import os
 
 data_router = APIRouter(
@@ -158,7 +157,7 @@ async def process_endpoint(
                 chunk_metadata=chunk.metadata,
                 chunk_order=i + 1,
                 chunk_project_id=project.project_id,
-                chunk_asset_id=asset_id,
+                chunk_asset_id=int(asset_id),
             ) 
             for i, chunk in enumerate(file_chunks)
         ]

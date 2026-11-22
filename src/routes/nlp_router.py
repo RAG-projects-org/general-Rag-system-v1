@@ -6,7 +6,6 @@ from src.routes.schemas.nlp_route_schema import PushRequestSchema, SearchRequest
 from src.models.project_data_base_model import ProjectDataBaseModel
 from src.models.chunk_data_base_model import ChunkDataBaseModel
 from src.controllers import NLPController
-from bson import ObjectId
 
 nlp_router = APIRouter(prefix="/api/v1/nlp", tags=["api_v1", "NLP"])
 
@@ -44,7 +43,7 @@ async def index_project(
 
     while has_records:
         page_chunks = await chunk_model.get_project_chunks(
-            project_id=ObjectId(project.project_id), page_no=page_no, page_size=50
+            project_id=project.project_id, page_no=page_no, page_size=50
         )
 
         if not page_chunks:

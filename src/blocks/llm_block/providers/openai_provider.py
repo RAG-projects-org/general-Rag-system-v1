@@ -105,7 +105,7 @@ class OpenAiProvider(LLMInterface):
         return response.data[0].embedding
 
     def contruct_prompt(self, prompt: str, role: str):
-        return {"role": role, "content": self._process_text(prompt)}
+        return {"role": role, "content": prompt}
 
     def _process_text(self, text: str):
         return text[: self.default_input_max_characters].strip()
