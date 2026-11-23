@@ -11,9 +11,15 @@ from src.models.db_schemas.rag_data_postgres.schemas import RetrievedDocumentSch
 class QdrantProvider(VectorDBInterface):
     """Qdrant vector database provider implementing VectorDBInterface."""
 
-    def __init__(self, db_path: str, distance_method: str):
+    def __init__(
+        self,
+        db_client: str,
+        default_vector_size: int = 768,
+        distance_method: str = None,
+        index_threshold: int = 100,
+    ):
         self.client: Optional[QdrantClient] = None
-        self.db_path = db_path
+        self.db_client = db_client  # path to the database
 
         if distance_method == DistanceMethodEnums.COSINE.value:
             self.distance_method = models.Distance.COSINE
@@ -25,30 +31,30 @@ class QdrantProvider(VectorDBInterface):
             )
             self.distance_method = models.Distance.COSINE
 
-    def connect(self):
+    async def connect(self):
         """Connect to the Qdrant database at the configured path."""
-        self.client = QdrantClient(path=self.db_path)
-        logger.info(f"Connected to Qdrant at '{self.db_path}'.")
+        self.client = QdrantClient(path=self.db_client)
+        logger.info(f"Connected to Qdrant at '{self.db_client}'.")
 
-    def disconnect(self):
+    async def disconnect(self):
         """Disconnect from the Qdrant database."""
         self.client = None
         logger.info("Disconnected from Qdrant.")
 
-    def is_collection_existed(self, collection_name: str) -> bool:
+    async def is_collection_existed(self, collection_name: str) -> bool:
         """Check whether a collection exists."""
         return self.client.collection_exists(collection_name=collection_name)
 
-    def list_all_collections(self) -> List:
+    async def list_all_collections(self) -> List:
         """List all collection names."""
         return self.client.get_collections()
 
-    def get_collection_info(self, collection_name: str) -> dict:
+    async def get_collection_info(self, collection_name: str) -> dict:
         """Return metadata about a collection."""
         info = self.client.get_collection(collection_name=collection_name)
         return info
 
-    def delete_collection(self, collection_name: str):
+    async def delete_collection(self, collection_name: str):
         """Delete a collection by name."""
         if self.is_collection_existed(collection_name):
             self.client.delete_collection(collection_name=collection_name)
@@ -58,7 +64,7 @@ class QdrantProvider(VectorDBInterface):
 
         return False
 
-    def create_collection(
+    async def create_collection(
         self,
         collection_name: str,
         embedding_size: int,
@@ -96,7 +102,7 @@ class QdrantProvider(VectorDBInterface):
                 ),
             )
             logger.info(
-                f"Created collection '{collection_name}' "
+                f"Created new qdrant collection '{collection_name}' "
                 f"(size={embedding_size}, distance={self.distance_method})."
             )
 
@@ -116,7 +122,7 @@ class QdrantProvider(VectorDBInterface):
         except (ValueError, AttributeError):
             return str(uuid.uuid5(uuid.NAMESPACE_OID, str(point_id)))
 
-    def insert_one(
+    async def insert_one(
         self,
         collection_name: str,
         text: str,
@@ -152,7 +158,7 @@ class QdrantProvider(VectorDBInterface):
 
         return True
 
-    def insert_many(
+    async def insert_many(
         self,
         collection_name: str,
         texts: list,
@@ -194,7 +200,7 @@ class QdrantProvider(VectorDBInterface):
 
         return True
 
-    def search_by_vector(self, collection_name: str, vector: list, limit: int):
+    async def search_by_vector(self, collection_name: str, vector: list, limit: int):
         """Search for the nearest vectors in a collection."""
         results = self.client.query_points(
             collection_name=collection_name,

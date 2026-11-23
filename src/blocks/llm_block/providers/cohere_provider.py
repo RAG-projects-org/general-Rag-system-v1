@@ -3,6 +3,7 @@ from src.blocks.llm_block.llm_enum import GeneralChatEnum, CoHereEnums, Document
 
 import cohere
 from loguru import logger
+from typing import List, Union
 
 
 class CohereProvider(LLMInterface):
@@ -16,8 +17,8 @@ class CohereProvider(LLMInterface):
     def __init__(
         self,
         api_key: str,
-        default_input_max_characters: int = 1000,
-        default_output_max_token: int = 100,
+        default_input_max_characters: int = 5000,
+        default_output_max_token: int = 500,
         default_temperature: float = 0.1,
     ):
         self.api_key = api_key
@@ -97,7 +98,7 @@ class CohereProvider(LLMInterface):
 
         return response.message.content[0].text
 
-    def embed_text(self, text: str, document_type: str = None):
+    def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         """
         Generate an embedding vector for the given text.
 
@@ -113,6 +114,11 @@ class CohereProvider(LLMInterface):
             logger.error("Cohere client is not initialized")
             return None
 
+        if isinstance(text, list):
+            texts = [self._process_text(t) for t in text]
+        else:
+            texts = [self._process_text(text)]
+
         if not self.embedding_model_id:
             logger.error("Embedding model not set for Cohere")
             return None
@@ -123,7 +129,7 @@ class CohereProvider(LLMInterface):
 
         embed_kwargs = {
             "model": self.embedding_model_id,
-            "texts": [self._process_text(text)],
+            "texts": texts,
             "input_type": input_type,
             "embedding_types": ["float"],
         }
@@ -148,11 +154,11 @@ class CohereProvider(LLMInterface):
             logger.error("Error: Embed text failed from Cohere")
             return None
 
-        embedding = response.embeddings.float[0]
-        if self.embedding_size is None or len(embedding) != self.embedding_size:
-            self.embedding_size = len(embedding)
+        embeddings = [emb for emb in response.embeddings.float]
+        if self.embedding_size is None and len(embeddings) > 0:
+            self.embedding_size = len(embeddings[0])
 
-        return embedding
+        return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):
         """

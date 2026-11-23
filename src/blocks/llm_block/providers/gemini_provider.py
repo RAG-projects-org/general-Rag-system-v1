@@ -4,6 +4,7 @@ from src.blocks.llm_block.llm_enum import GeminiChatEnum
 from google import genai
 from google.genai import types
 from loguru import logger
+from typing import List, Union
 
 
 class GeminiProvider(LLMInterface):
@@ -124,20 +125,25 @@ class GeminiProvider(LLMInterface):
 
         return response.text
 
-    def embed_text(self, text: str, document_type: str = None):
+    def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         """
-        Generate an embedding vector for the given text.
+        Generate embedding vector(s) for the given text or list of texts.
 
         Args:
-            text: The text to embed.
+            text: A single text string or list of text strings to embed.
             document_type: Optional task type hint (unused, kept for interface parity).
 
         Returns:
-            List of floats representing the embedding, or None on failure.
+            List of embedding vectors (each a list of floats), or None on failure.
         """
         if not self.client:
             logger.error("Gemini client is not initialized")
             return None
+
+        if isinstance(text, list):
+            texts = [self._process_text(t) for t in text]
+        else:
+            texts = [self._process_text(text)]
 
         if not self.embedding_model_id:
             logger.error("Embedding model not set for Gemini")
@@ -152,7 +158,7 @@ class GeminiProvider(LLMInterface):
         try:
             response = self.client.models.embed_content(
                 model=self.embedding_model_id,
-                contents=self._process_text(text),
+                contents=texts,
                 config=embed_config,
             )
         except Exception as e:
@@ -168,7 +174,11 @@ class GeminiProvider(LLMInterface):
             logger.error("Error: Embed text failed from Gemini")
             return None
 
-        return response.embeddings[0].values
+        embeddings = [emb.values for emb in response.embeddings]
+        if self.embedding_size is None and len(embeddings) > 0:
+            self.embedding_size = len(embeddings[0])
+
+        return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):
         """
