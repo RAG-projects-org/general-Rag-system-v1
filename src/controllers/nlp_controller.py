@@ -114,7 +114,7 @@ class NLPController(BaseController):
     ):
         answer, full_prompt, chat_history = None, None, None
         # search in vector db
-        search_results = self.search_vector_db(project, query, top_k)
+        search_results = await self.search_vector_db(project, query, top_k)
         if not search_results:
             return answer, full_prompt, chat_history
 

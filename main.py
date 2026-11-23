@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI):
 
     llm_provider_factory = LLMProviderFactory(settings)  # --- Generation Client ---
     vectordb_provider_factory = VectorDbProviderFactory(
-        settings
+        config=settings, db_client=app.state.db_client
     )  # --- Vector DB Client ---
 
     # Generation Client
@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI):
         provider_name=settings.VECTOR_DB_PROVIDER
     )
 
-    app.state.vector_db_client.connect()
+    await app.state.vector_db_client.connect()
 
     app.state.template_parser = TemplateParser(
         default_language=settings.DEFAULT_LANG, language=settings.PRIMARY_LANG
@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     await app.state.postgres_async_engine.dispose()
     logger.info("PostgreSQL connection closed")
-    app.state.vector_db_client.disconnect()
+    await app.state.vector_db_client.disconnect()
 
 
 app = FastAPI(lifespan=lifespan)

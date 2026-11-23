@@ -7,6 +7,8 @@ from src.models.project_data_base_model import ProjectDataBaseModel
 from src.models.chunk_data_base_model import ChunkDataBaseModel
 from src.controllers import NLPController
 
+from tqdm.auto import tqdm
+
 nlp_router = APIRouter(prefix="/api/v1/nlp", tags=["api_v1", "NLP"])
 
 
@@ -41,6 +43,23 @@ async def index_project(
     page_no = 1
     inserted_chunks_count = 0
 
+    # create collection if not exists
+    collection_name = nlp_controller.create_collection_name(
+        project_id=project.project_id
+    )
+
+    _ = await request.app.state.vector_db_client.create_collection(
+        collection_name=collection_name,
+        embedding_size=request.app.state.embedding_client.embedding_size,
+        do_reset=push_request.do_reset,
+    )
+
+    # setup batching with progress bar
+    total_project_chunks_count = await chunk_model.get_total_project_chunks_count(
+        project_id=project.project_id
+    )
+    pbar = tqdm(total=total_project_chunks_count, desc="Vector Indexing", position=0)
+
     while has_records:
         page_chunks = await chunk_model.get_project_chunks(
             project_id=project.project_id, page_no=page_no, page_size=50
@@ -52,7 +71,7 @@ async def index_project(
 
         should_reset = push_request.do_reset if page_no == 1 else False
 
-        is_inserted = nlp_controller.index_into_vector_db(
+        is_inserted = await nlp_controller.index_into_vector_db(
             project=project,
             chunks=page_chunks,
             do_reset=should_reset,
@@ -68,6 +87,9 @@ async def index_project(
         logger.info(f"Inserted {is_inserted} chunks into vector database")
         inserted_chunks_count += is_inserted
         page_no += 1
+        pbar.update(len(page_chunks))
+
+    pbar.close()
 
     return JSONResponse(
         status_code=status.HTTP_200_OK,
@@ -99,7 +121,7 @@ async def get_project_index_info(request: Request, project_id: int):
         template_parser=request.app.state.template_parser,
     )
 
-    index_info = nlp_controller.get_vector_db_collection_info(project=project)
+    index_info = await nlp_controller.get_vector_db_collection_info(project=project)
 
     return JSONResponse(
         status_code=status.HTTP_200_OK,
@@ -133,7 +155,7 @@ async def search_project_index(
         template_parser=request.app.state.template_parser,
     )
 
-    search_results = nlp_controller.search_vector_db(
+    search_results = await nlp_controller.search_vector_db(
         project=project, query=search_request.query, top_k=search_request.top_k
     )
 
@@ -177,7 +199,7 @@ async def answer_project_index(
         template_parser=request.app.state.template_parser,
     )
 
-    query_results, full_prompt, chat_history = nlp_controller.answer_rag_question(
+    query_results, full_prompt, chat_history = await nlp_controller.answer_rag_question(
         project=project, query=search_request.query, top_k=search_request.top_k
     )
 

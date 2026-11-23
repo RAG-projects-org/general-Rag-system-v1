@@ -11,6 +11,7 @@ from src.models.db_schemas.rag_data_postgres.schemas import Chunks, Assets
 from src.models.enums.asset_type_enum import AssetTypeEnum
 
 from src.routes.schemas.data_route_schema import ProcessRequest
+from src.models.enums.response_enum import ResponseSignal
 
 
 from pathlib import Path

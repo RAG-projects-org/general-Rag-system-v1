@@ -41,7 +41,7 @@ class PgVectorProvider(VectorDBInterface):
                 await session.execute(sql_text("CREATE EXTENSION IF NOT EXISTS vector"))
         logger.info("PgVectorDB connected successfully")
 
-    def disconnect(self):
+    async def disconnect(self):
         pass
 
     async def is_collection_existed(self, collection_name: str) -> bool:
