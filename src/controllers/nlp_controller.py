@@ -19,18 +19,20 @@ class NLPController(BaseController):
         self.template_parser = template_parser
 
     def create_collection_name(self, project_id: str):
-        return f"collection_{project_id}".strip()
+        return f"collection_{self.vector_db_client.default_vector_size}_{project_id}".strip()
 
-    def reset_vector_db_collection(self, project: Projects):
+    async def reset_vector_db_collection(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
-        return self.vector_db_client.delete_collection(collection_name)
+        return await self.vector_db_client.delete_collection(collection_name)
 
-    def get_vector_db_collection_info(self, project: Projects):
+    async def get_vector_db_collection_info(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
-        collection_info = self.vector_db_client.get_collection_info(collection_name)
+        collection_info = await self.vector_db_client.get_collection_info(
+            collection_name
+        )
         return json.loads(json.dumps(collection_info, default=lambda x: x.__dict__))
 
-    def index_into_vector_db(
+    async def index_into_vector_db(
         self,
         project: Projects,
         chunks: List[Chunks],
@@ -44,12 +46,9 @@ class NLPController(BaseController):
         metadata = [chunk.chunk_metadata for chunk in chunks]
         ids = [chunk.chunk_id for chunk in chunks]
 
-        vectors = [
-            self.embedding_client.embed_text(
-                text, document_type=DocumentTypeEnum.DOCUMENT.value
-            )
-            for text in texts
-        ]
+        vectors = self.embedding_client.embed_text(
+            texts, document_type=DocumentTypeEnum.DOCUMENT.value
+        )
 
         if not vectors or not vectors[0]:
             logger.error("Failed to generate embeddings for chunks")
@@ -58,13 +57,13 @@ class NLPController(BaseController):
         actual_embedding_size = len(vectors[0])
 
         # create collection if not exists
-        self.vector_db_client.create_collection(
+        await self.vector_db_client.create_collection(
             collection_name=collection_name,
             embedding_size=actual_embedding_size,
             do_reset=do_reset,
         )
         # insert in the vector db
-        is_inserted = self.vector_db_client.insert_many(
+        is_inserted = await self.vector_db_client.insert_many(
             collection_name,
             vectors=vectors,
             texts=texts,
@@ -77,22 +76,28 @@ class NLPController(BaseController):
 
         return len(chunks)
 
-    def search_vector_db(
+    async def search_vector_db(
         self,
         project: Projects,
         query: str,
         top_k: int = 5,
     ):
+        query_vector = None
         collection_name = self.create_collection_name(project.project_id)
-        vector = self.embedding_client.embed_text(
+        vectors = self.embedding_client.embed_text(
             query, document_type=DocumentTypeEnum.QUERY.value
         )
-        if not vector:
+        if not vectors:
             logger.error("Failed to generate embedding for query")
             return False
 
-        search_results = self.vector_db_client.search_by_vector(
-            collection_name, vector=vector, limit=top_k
+        if isinstance(vectors, list) and len(vectors) > 0:
+            query_vector = vectors[0]
+        else:
+            query_vector = vectors
+
+        search_results = await self.vector_db_client.search_by_vector(
+            collection_name, vector=query_vector, limit=top_k
         )
 
         if not search_results:
@@ -101,7 +106,7 @@ class NLPController(BaseController):
 
         return search_results
 
-    def answer_rag_question(
+    async def answer_rag_question(
         self,
         project: Projects,
         query: str,

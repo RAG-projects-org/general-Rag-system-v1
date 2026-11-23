@@ -31,6 +31,9 @@ class QdrantProvider(VectorDBInterface):
             )
             self.distance_method = models.Distance.COSINE
 
+        self.default_vector_size = default_vector_size
+        self.index_threshold = index_threshold
+
     async def connect(self):
         """Connect to the Qdrant database at the configured path."""
         self.client = QdrantClient(path=self.db_client)
@@ -56,7 +59,7 @@ class QdrantProvider(VectorDBInterface):
 
     async def delete_collection(self, collection_name: str):
         """Delete a collection by name."""
-        if self.is_collection_existed(collection_name):
+        if await self.is_collection_existed(collection_name):
             self.client.delete_collection(collection_name=collection_name)
             logger.info(f"Deleted collection '{collection_name}'.")
 
@@ -72,9 +75,9 @@ class QdrantProvider(VectorDBInterface):
     ):
         """Create a new collection. Optionally reset an existing one first."""
         if do_reset:
-            self.delete_collection(collection_name)
+            await self.delete_collection(collection_name)
 
-        if self.is_collection_existed(collection_name):
+        if await self.is_collection_existed(collection_name):
             try:
                 info = self.client.get_collection(collection_name=collection_name)
                 existing_size = None
@@ -89,11 +92,11 @@ class QdrantProvider(VectorDBInterface):
                         f"Existing collection '{collection_name}' vector size ({existing_size}) "
                         f"does not match requested embedding size ({embedding_size}). Recreating collection."
                     )
-                    self.delete_collection(collection_name)
+                    await self.delete_collection(collection_name)
             except Exception as e:
                 logger.warning(f"Could not verify existing collection dimension: {e}")
 
-        if not self.is_collection_existed(collection_name):
+        if not await self.is_collection_existed(collection_name):
             self.client.create_collection(
                 collection_name=collection_name,
                 vectors_config=models.VectorParams(
@@ -131,7 +134,7 @@ class QdrantProvider(VectorDBInterface):
         record_id: str = None,
     ):
         """Insert a single point into a collection."""
-        if not self.is_collection_existed(collection_name):
+        if not await self.is_collection_existed(collection_name):
             logger.error(
                 f"Can not insert new record to non-existed collection: {collection_name}"
             )
