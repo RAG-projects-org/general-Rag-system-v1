@@ -69,12 +69,11 @@ async def index_project(
             has_records = False
             break
 
-        should_reset = push_request.do_reset if page_no == 1 else False
+        # should_reset = push_request.do_reset if page_no == 1 else False
 
         is_inserted = await nlp_controller.index_into_vector_db(
             project=project,
             chunks=page_chunks,
-            do_reset=should_reset,
         )
 
         if not is_inserted:

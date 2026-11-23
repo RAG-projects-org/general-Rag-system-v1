@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
     # Startup
     postgres_async_engine = create_async_engine(
         url=f"postgresql+asyncpg://{settings.POSTGRES_USERNAME}:{settings.POSTGRES_PASSWORD}@{settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}/{settings.POSTGRES_MAIN_DB}",
-        echo=True,
+        echo=False,
     )
 
     # Verify connection and immediately return it to the pool

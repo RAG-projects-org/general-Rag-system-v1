@@ -6,6 +6,8 @@ from sqlalchemy.sql import text as sql_text
 
 from src.blocks.vectordb_block.vectordb_interface import VectorDBInterface
 from src.blocks.vectordb_block.vectordb_enum import (
+    DistanceMethodEnums,
+    PgVectorDistanceMethodEnums,
     PgvectoTableSchemaEnum,
     PgVectorIndexTypeEnums,
 )
@@ -25,7 +27,12 @@ class PgVectorProvider(VectorDBInterface):
         self.db_client = db_client  # async session factory
         self.default_vector_size = default_vector_size
         self.table_prefix = PgvectoTableSchemaEnum._PREFIX.value
-        self.distance_method = distance_method
+        if distance_method == DistanceMethodEnums.COSINE.value:
+            self.distance_method = PgVectorDistanceMethodEnums.COSINE.value
+        elif distance_method == DistanceMethodEnums.DOT.value:
+            self.distance_method = PgVectorDistanceMethodEnums.DOT.value
+        else:
+            self.distance_method = PgVectorDistanceMethodEnums.COSINE.value
         self.index_threshold = index_threshold
 
     def _table_name(self, collection_name: str) -> str:
@@ -243,7 +250,9 @@ class PgVectorProvider(VectorDBInterface):
                             {
                                 "text": texts[i],
                                 "vector": str(vectors[i]),
-                                "metadata": json.dumps(metadata[i] or {}),
+                                "metadata": json.dumps(
+                                    metadata[i] or {}, ensure_ascii=False
+                                ),
                                 "chunk_id": record_ids[i],
                             }
                             for i in range(start, min(end, len(texts)))
@@ -254,6 +263,7 @@ class PgVectorProvider(VectorDBInterface):
             return False
 
         logger.info(f"Inserted {len(texts)} records into '{collection_name}'.")
+        await self.create_vector_index(collection_name)
         return True
 
     async def search_by_vector(
