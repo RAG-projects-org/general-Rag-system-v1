@@ -16,6 +16,7 @@ from src.routes.nlp_router import nlp_router
 from src.blocks.llm_block.llm_provider_factory import LLMProviderFactory
 from src.blocks.vectordb_block.vectordb_provider_factory import VectorDbProviderFactory
 from src.blocks.llm_block.templates.template_parser import TemplateParser
+from src.helpers.metrics import setup_metrics
 
 from loguru import logger
 
@@ -83,7 +84,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-
+setup_metrics(app, metrics_path=get_settings().METRICS_PATH)
 app.include_router(base_router)
 app.include_router(data_router)
 app.include_router(nlp_router)

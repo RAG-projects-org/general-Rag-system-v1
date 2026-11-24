@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     POSTGRES_HOST: str
     POSTGRES_PORT: str
     POSTGRES_MAIN_DB: str
+
+    # Metrics config
+    METRICS_PATH: str = "/metrics"
   
 
     model_config = SettingsConfigDict(
