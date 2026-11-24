@@ -2,13 +2,33 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
+from sqlalchemy.engine import URL
 
 from alembic import context
+from src.helpers.config import get_settings
 from src.models.db_schemas.rag_data_postgres.schemas import Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+
+
+def _build_database_url() -> str:
+    """Build the SQLAlchemy database URL dynamically from application settings."""
+    settings = get_settings()
+    url = URL.create(
+        drivername="postgresql+psycopg",
+        username=settings.POSTGRES_USERNAME,
+        password=settings.POSTGRES_PASSWORD,
+        host=settings.POSTGRES_HOST,
+        port=settings.POSTGRES_PORT,
+        database=settings.POSTGRES_MAIN_DB,
+    )
+    # Escape '%' for configparser interpolation in Alembic's Config.
+    return url.render_as_string(hide_password=False).replace("%", "%%")
+
+
+config.set_main_option("sqlalchemy.url", _build_database_url())
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
