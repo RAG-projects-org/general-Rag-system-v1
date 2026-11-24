@@ -292,7 +292,7 @@ mini-rag/
    ```bash
    docker compose -f docker/docker-compose.yml --env-file .env up -d pgvector
    ```
-   Ensure the target database (`rag_data_postgres`) exists in PostgreSQL before running migrations.
+   Ensure the target database (`rag_data_postgres`) exists in PostgreSQL before running migrations (note: `docker/docker-compose.yml` maps host port `${PGVECTOR_PORT:-5433}:5432`).
 
 4. **Install project dependencies**:
    ```bash
@@ -341,7 +341,7 @@ mini-rag/
 - **Response**:
   ```json
   {
-    "signal": "file upload success",
+    "signal": "file_validate_successfully",
     "file_id": "VS7O0jT0LF_sample_document.pdf"
   }
   ```
