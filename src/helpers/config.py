@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import List, Literal
 
 
 class Settings(BaseSettings):
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = None
     COHERE_API_KEY: str = None
 
-    GENERATION_MODEL_ID_LITERAL: list = None
+    GENERATION_MODEL_ID_LITERAL: List[str] = None
     GENERATION_MODEL_ID: str = None
     EMBEDDING_MODEL_ID: str = None
     EMBEDDING_MODEL_SIZE: int = None
@@ -30,9 +31,11 @@ class Settings(BaseSettings):
     GENERATION_DAFAULT_TEMPERATURE: float = None
 
     # Vector DB config
+    VECTOR_DB_PROVIDER_LITERAL: List[str] = None
     VECTOR_DB_PROVIDER: str
     VECTOR_DB_PATH: str
     VECTOR_DB_DISTANCE_METHOD: str
+    VECTOR_DB_PGVEC_INDEX_THRESHOLD: int = 100
 
     ######### prompt templates config #############    ###
     DEFAULT_LANG: str
@@ -44,7 +47,6 @@ class Settings(BaseSettings):
     POSTGRES_HOST: str
     POSTGRES_PORT: str
     POSTGRES_MAIN_DB: str
-  
 
     model_config = SettingsConfigDict(
         env_file=".env",
