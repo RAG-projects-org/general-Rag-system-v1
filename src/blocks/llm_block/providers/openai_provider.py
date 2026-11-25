@@ -3,6 +3,7 @@ from src.blocks.llm_block.llm_enum import GeneralChatEnum
 
 from openai import OpenAI
 from loguru import logger
+from typing import List, Union
 
 
 class OpenAiProvider(LLMInterface):
@@ -80,17 +81,22 @@ class OpenAiProvider(LLMInterface):
 
         return response.choices[0].message.content
 
-    def embed_text(self, text: str, document_type: str = None):
+    def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         if not self.client:
             logger.error("OpenAI client is not initialized")
             return None
+
+        if isinstance(text, list):
+            texts = [self._process_text(t) for t in text]
+        else:
+            texts = [self._process_text(text)]
 
         if not self.embedding_model_id:
             logger.error("Embedding model not set for OpenAI")
             return None
 
         response = self.client.embeddings.create(
-            input=self._process_text(text), model=self.embedding_model_id
+            input=texts, model=self.embedding_model_id
         )
 
         if (
@@ -102,7 +108,11 @@ class OpenAiProvider(LLMInterface):
             logger.error("ERROR: Embed Text Failed from OpenAi ")
             return None
 
-        return response.data[0].embedding
+        embeddings = [rec.embedding for rec in response.data]
+        if self.embedding_size is None and len(embeddings) > 0:
+            self.embedding_size = len(embeddings[0])
+
+        return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):
         return {"role": role, "content": prompt}
