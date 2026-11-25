@@ -1,4 +1,5 @@
 from typing import List, Tuple
+from loguru import logger
 from sqlalchemy import func, select
 
 from .base_data_base_model import BaseDataBaseModel
@@ -21,6 +22,10 @@ class ProjectDataBaseModel(BaseDataBaseModel):
             session.add(project_schema)
             await session.commit()
             await session.refresh(project_schema)
+            logger.info(
+                "Created project record in DB (project_id={})",
+                project_schema.project_id,
+            )
             return project_schema
 
     async def get_project_or_create_one(self, project_id: int) -> ProjectSchema:
@@ -35,6 +40,10 @@ class ProjectDataBaseModel(BaseDataBaseModel):
                 session.add(project)
                 await session.commit()
                 await session.refresh(project)
+                logger.info(
+                    "Auto-created missing project record in DB (project_id={})",
+                    project.project_id,
+                )
             return project
 
     async def get_all_project(

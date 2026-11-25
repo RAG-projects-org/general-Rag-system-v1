@@ -1,4 +1,5 @@
 from typing import List, Optional
+from loguru import logger
 from sqlalchemy import delete, select, func
 
 from .base_data_base_model import BaseDataBaseModel
@@ -41,6 +42,11 @@ class ChunkDataBaseModel(BaseDataBaseModel):
                 session.add_all(batch_chunks)
                 await session.flush()
             await session.commit()
+            logger.debug(
+                "Inserted {} chunk records into DB (batch_size={})",
+                len(chunks),
+                batch_size,
+            )
             return len(chunks)
 
     async def delete_chunks_by_project_id(self, project_id: int) -> int:
@@ -52,6 +58,11 @@ class ChunkDataBaseModel(BaseDataBaseModel):
                 )
             )
             await session.commit()
+            logger.debug(
+                "Deleted {} chunk records from DB (project_id={})",
+                result.rowcount,
+                project_id,
+            )
             return result.rowcount
 
     async def get_project_chunks(

@@ -44,7 +44,7 @@ RUN sed -i 's/\r$//' /app/entrypoint.sh \
 # Run as a non-root user for security
 RUN groupadd --system appgroup \
     && useradd --system --gid appgroup --no-create-home appuser \
-    && mkdir -p /app/assets \
+    && mkdir -p /app/assets /app/logs \
     && chown -R appuser:appgroup /app
 
 USER appuser

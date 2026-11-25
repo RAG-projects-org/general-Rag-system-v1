@@ -1,3 +1,5 @@
+from loguru import logger
+
 from src.helpers.config import Settings
 from src.blocks.llm_block.llm_enum import LLMProviderENum
 from src.blocks.llm_block.providers import (
@@ -12,6 +14,7 @@ class LLMProviderFactory:
         self.config = config
 
     def create(self, provider: str):
+        logger.debug("Creating LLM provider (provider={})", provider)
         if provider == LLMProviderENum.OPENAI.value:
             return OpenAiProvider(
                 api_key=self.config.OPENAI_API_KEY,
@@ -41,4 +44,5 @@ class LLMProviderFactory:
                 default_temperature=self.config.GENERATION_DAFAULT_TEMPERATURE,
             )
 
+        logger.error("Unsupported LLM provider requested (provider={})", provider)
         return None

@@ -49,7 +49,7 @@ class PgVectorProvider(VectorDBInterface):
         logger.info("PgVectorDB connected successfully")
 
     async def disconnect(self):
-        pass
+        logger.info("PgVectorDB disconnected.")
 
     async def is_collection_existed(self, collection_name: str) -> bool:
         """Check whether a collection table exists."""
@@ -258,8 +258,12 @@ class PgVectorProvider(VectorDBInterface):
                             for i in range(start, min(end, len(texts)))
                         ]
                         await session.execute(query, rows)
-        except Exception as e:
-            logger.error(f"Error while inserting records: {e}")
+        except Exception:
+            logger.exception(
+                "Error while inserting records into PgVector (collection={} count={})",
+                collection_name,
+                len(texts),
+            )
             return False
 
         logger.info(f"Inserted {len(texts)} records into '{collection_name}'.")
@@ -280,10 +284,23 @@ class PgVectorProvider(VectorDBInterface):
             f"ORDER BY score DESC "
             f"LIMIT :limit"
         )
-        async with self.db_client() as session:
-            result = await session.execute(
-                query, {"vector": str(vector), "limit": limit}
+        try:
+            async with self.db_client() as session:
+                result = await session.execute(
+                    query, {"vector": str(vector), "limit": limit}
+                )
+                rows = result.fetchall()
+        except Exception:
+            logger.exception(
+                "Error while searching PgVector (collection={} limit={})",
+                collection_name,
+                limit,
             )
-            rows = result.fetchall()
+            return []
 
+        logger.debug(
+            "PgVector search returned {} results (collection={})",
+            len(rows),
+            collection_name,
+        )
         return [RetrievedDocumentSchema(text=row.text, score=row.score) for row in rows]

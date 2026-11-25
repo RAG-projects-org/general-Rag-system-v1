@@ -3,6 +3,7 @@ from .project_controller import ProjectController
 import os
 from langchain_community.document_loaders import TextLoader
 from langchain_community.document_loaders import PyMuPDFLoader
+from loguru import logger
 from src.models import ProcessingEnum
 from typing import List
 from dataclasses import dataclass
@@ -29,6 +30,12 @@ class ProcessController(BaseController):
         file_path = os.path.join(self.project_path, file_id)
 
         if not os.path.exists(file_path):
+            logger.warning(
+                "File does not exist on disk (project_id={} file_id={} path={})",
+                self.project_id,
+                file_id,
+                file_path,
+            )
             return None
 
         if file_ext == ProcessingEnum.TXT.value:
@@ -37,14 +44,35 @@ class ProcessController(BaseController):
         if file_ext == ProcessingEnum.PDF.value:
             return PyMuPDFLoader(file_path)
 
+        logger.warning(
+            "Unsupported file extension for processing (project_id={} file_id={} ext={})",
+            self.project_id,
+            file_id,
+            file_ext,
+        )
         return None
 
     def get_file_content(self, file_id: str):
         loader = self.get_file_loader(file_id=file_id)
-        if loader:
-            return loader.load()
+        if not loader:
+            return None
 
-        return None
+        try:
+            documents = loader.load()
+            logger.debug(
+                "Loaded file content (project_id={} file_id={} pages={})",
+                self.project_id,
+                file_id,
+                len(documents),
+            )
+            return documents
+        except Exception:
+            logger.exception(
+                "Failed to load file content (project_id={} file_id={})",
+                self.project_id,
+                file_id,
+            )
+            return None
 
     def process_file_content(
         self,
@@ -67,6 +95,13 @@ class ProcessController(BaseController):
             chunk_size,
         )
 
+        logger.debug(
+            "Split file into chunks (project_id={} file_id={} chunk_count={} chunk_size={})",
+            self.project_id,
+            file_id,
+            len(chunks),
+            chunk_size,
+        )
         return chunks
 
     def process_simple_splitter(

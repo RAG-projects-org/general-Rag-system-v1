@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from loguru import logger
 from src.helpers.config import Settings, get_settings
 
 base_router = APIRouter(
@@ -20,6 +21,11 @@ async def read_root(
     Returns:
         dict[str, str]: Application name and version.
     """
+    logger.debug(
+        "Root endpoint accessed (app={} version={})",
+        settings.APP_NAME,
+        settings.APP_VERSION,
+    )
     return {
         "APP_NAME": settings.APP_NAME,
         "APP_VERSION": settings.APP_VERSION,

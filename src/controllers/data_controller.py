@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 from fastapi import UploadFile
+from loguru import logger
 
 from src.models import ResponseSignal
 from .base_controller import BaseController
@@ -28,11 +29,30 @@ class DataController(BaseController):
         file_size = file.size
 
         if content_type not in self.app_settings.FILE_ALLOWED_TYPES:
+            logger.warning(
+                "Unsupported file content type (filename={} content_type={} allowed={})",
+                file.filename,
+                content_type,
+                self.app_settings.FILE_ALLOWED_TYPES,
+            )
             return False, ResponseSignal.FILE_TYPE_NOT_SUPPORTED.value
 
-        if file_size > self.app_settings.FILE_MAX_SIZE * self.size_scale:
+        max_bytes = self.app_settings.FILE_MAX_SIZE * self.size_scale
+        if file_size > max_bytes:
+            logger.warning(
+                "Uploaded file exceeds max size (filename={} file_size={} max_bytes={})",
+                file.filename,
+                file_size,
+                max_bytes,
+            )
             return False, ResponseSignal.FILE_SIZE_TOO_BIG.value
 
+        logger.debug(
+            "File validated successfully (filename={} content_type={} size={})",
+            file.filename,
+            content_type,
+            file_size,
+        )
         return True, ResponseSignal.FILE_VALIDATED_SUCCESS.value
 
     def generate_unique_file_path(
@@ -58,7 +78,14 @@ class DataController(BaseController):
             random_filename = self.generate_random_string()
             new_file_path = project_path / f"{random_filename}_{cleaned_file_name}"
 
-        return new_file_path , f"{random_filename}_{cleaned_file_name}"
+        unique_name = f"{random_filename}_{cleaned_file_name}"
+        logger.debug(
+            "Generated unique file path (project_id={} file_id={} path={})",
+            project_id,
+            unique_name,
+            new_file_path,
+        )
+        return new_file_path, unique_name
 
     def get_clean_file_name(self, orig_file_name: str) -> str:
         """

@@ -11,6 +11,7 @@ services:
     volumes:
       - ../main.py:/app/main.py
       - ../src:/app/src
+      - ../logs:/app/logs
       - fastapi_assets:/app/assets
     networks:
       - backend

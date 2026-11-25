@@ -1,9 +1,11 @@
 from src.blocks.llm_block.llm_interface import LLMInterface
 from src.blocks.llm_block.llm_enum import GeneralChatEnum, CoHereEnums, DocumentTypeEnum
 
+import time
+from typing import List, Union
+
 import cohere
 from loguru import logger
-from typing import List, Union
 
 
 class CohereProvider(LLMInterface):
@@ -79,13 +81,23 @@ class CohereProvider(LLMInterface):
             self.contruct_prompt(prompt=prompt, role=GeneralChatEnum.USER.value)
         )
 
-        response = self.client.chat(
-            model=self.generation_model_id,
-            messages=chat_history,
-            max_tokens=max_output_tokens,
-            temperature=temperature,
-        )
+        start_time = time.perf_counter()
+        try:
+            response = self.client.chat(
+                model=self.generation_model_id,
+                messages=chat_history,
+                max_tokens=max_output_tokens,
+                temperature=temperature,
+            )
+        except Exception:
+            logger.exception(
+                "Cohere text generation failed (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                (time.perf_counter() - start_time) * 1000,
+            )
+            raise
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if (
             not response
             or not response.message
@@ -93,10 +105,21 @@ class CohereProvider(LLMInterface):
             or len(response.message.content) == 0
             or not response.message.content[0].text
         ):
-            logger.error("Error while generating text with Cohere")
+            logger.error(
+                "Empty response while generating text with Cohere (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                duration_ms,
+            )
             return None
 
-        return response.message.content[0].text
+        generated_text = response.message.content[0].text
+        logger.info(
+            "Cohere text generation completed (model={} output_chars={} duration_ms={:.2f})",
+            self.generation_model_id,
+            len(generated_text),
+            duration_ms,
+        )
+        return generated_text
 
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         """
@@ -136,28 +159,53 @@ class CohereProvider(LLMInterface):
         if self.embedding_size:
             embed_kwargs["output_dimension"] = self.embedding_size
 
+        start_time = time.perf_counter()
         try:
             response = self.client.embed(**embed_kwargs)
         except Exception as e:
             if self.embedding_size and "output_dimension" in str(e).lower():
+                logger.warning(
+                    "Cohere model rejected output_dimension={}; retrying without it (model={})",
+                    self.embedding_size,
+                    self.embedding_model_id,
+                )
                 embed_kwargs.pop("output_dimension", None)
                 response = self.client.embed(**embed_kwargs)
             else:
+                logger.exception(
+                    "Cohere embedding request failed (model={} batch_size={} duration_ms={:.2f})",
+                    self.embedding_model_id,
+                    len(texts),
+                    (time.perf_counter() - start_time) * 1000,
+                )
                 raise
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if (
             not response
             or not response.embeddings
             or not response.embeddings.float
             or len(response.embeddings.float) == 0
         ):
-            logger.error("Error: Embed text failed from Cohere")
+            logger.error(
+                "Cohere embedding returned empty result (model={} batch_size={} duration_ms={:.2f})",
+                self.embedding_model_id,
+                len(texts),
+                duration_ms,
+            )
             return None
 
         embeddings = [emb for emb in response.embeddings.float]
         if self.embedding_size is None and len(embeddings) > 0:
             self.embedding_size = len(embeddings[0])
 
+        logger.debug(
+            "Cohere embeddings generated (model={} batch_size={} dim={} duration_ms={:.2f})",
+            self.embedding_model_id,
+            len(embeddings),
+            len(embeddings[0]),
+            duration_ms,
+        )
         return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):

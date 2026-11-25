@@ -1,9 +1,11 @@
-from .providers import QdrantProvider, PgVectorProvider
-from .vectordb_enum import VectorDBEnums
-from src.controllers.base_controller import BaseController
+from loguru import logger
 from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
+
+from .providers import QdrantProvider, PgVectorProvider
+from .vectordb_enum import VectorDBEnums
+from src.controllers.base_controller import BaseController
 
 
 class VectorDbProviderFactory:
@@ -14,6 +16,7 @@ class VectorDbProviderFactory:
 
     def create(self, provider_name: str):
         """Get the vector database provider"""
+        logger.debug("Creating Vector DB provider (provider={})", provider_name)
         if provider_name == VectorDBEnums.QDRANT.value:
             qdrant_db_path = self.base_controller.get_database_path(
                 self.config.VECTOR_DB_PATH
@@ -32,4 +35,8 @@ class VectorDbProviderFactory:
                 index_threshold=self.config.VECTOR_DB_PGVEC_INDEX_THRESHOLD,
             )
         else:
+            logger.error(
+                "Unsupported Vector DB provider requested (provider={})",
+                provider_name,
+            )
             raise ValueError(f"Provider '{provider_name}' is not supported")

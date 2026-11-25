@@ -24,6 +24,7 @@ docker/*
 !docker/entrypoint.sh
 notebooks
 assets
+logs
 qdrant_db
 main_test.py
 test.txt

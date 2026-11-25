@@ -1,10 +1,12 @@
 from src.blocks.llm_block.llm_interface import LLMInterface
 from src.blocks.llm_block.llm_enum import GeminiChatEnum
 
+import time
+from typing import List, Union
+
 from google import genai
 from google.genai import types
 from loguru import logger
-from typing import List, Union
 
 
 class GeminiProvider(LLMInterface):
@@ -109,20 +111,36 @@ class GeminiProvider(LLMInterface):
         if system_instruction:
             config_params["system_instruction"] = system_instruction
 
+        start_time = time.perf_counter()
         try:
             response = self.client.models.generate_content(
                 model=self.generation_model_id,
                 contents=contents,
                 config=types.GenerateContentConfig(**config_params),
             )
-        except Exception as e:
-            logger.error(f"Error while generating text with Gemini: {e}")
+        except Exception:
+            logger.exception(
+                "Error while generating text with Gemini (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                (time.perf_counter() - start_time) * 1000,
+            )
             return None
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if not response or not response.text:
-            logger.error(f"Error while generating text with Gemini: empty response (response={response})")
+            logger.error(
+                "Empty response while generating text with Gemini (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                duration_ms,
+            )
             return None
 
+        logger.info(
+            "Gemini text generation completed (model={} output_chars={} duration_ms={:.2f})",
+            self.generation_model_id,
+            len(response.text),
+            duration_ms,
+        )
         return response.text
 
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
@@ -155,29 +173,48 @@ class GeminiProvider(LLMInterface):
                 output_dimensionality=self.embedding_size,
             )
 
+        start_time = time.perf_counter()
         try:
             response = self.client.models.embed_content(
                 model=self.embedding_model_id,
                 contents=texts,
                 config=embed_config,
             )
-        except Exception as e:
-            logger.error(f"Error while embedding text with Gemini: {e}")
+        except Exception:
+            logger.exception(
+                "Error while embedding text with Gemini (model={} batch_size={} duration_ms={:.2f})",
+                self.embedding_model_id,
+                len(texts),
+                (time.perf_counter() - start_time) * 1000,
+            )
             return None
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if (
             not response
             or not response.embeddings
             or len(response.embeddings) == 0
             or not response.embeddings[0].values
         ):
-            logger.error("Error: Embed text failed from Gemini")
+            logger.error(
+                "Gemini embedding returned empty result (model={} batch_size={} duration_ms={:.2f})",
+                self.embedding_model_id,
+                len(texts),
+                duration_ms,
+            )
             return None
 
         embeddings = [emb.values for emb in response.embeddings]
         if self.embedding_size is None and len(embeddings) > 0:
             self.embedding_size = len(embeddings[0])
 
+        logger.debug(
+            "Gemini embeddings generated (model={} batch_size={} dim={} duration_ms={:.2f})",
+            self.embedding_model_id,
+            len(embeddings),
+            len(embeddings[0]),
+            duration_ms,
+        )
         return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):

@@ -155,8 +155,12 @@ class QdrantProvider(VectorDBInterface):
                     )
                 ],
             )
-        except Exception as e:
-            logger.error(f"Error while inserting one record: {e}")
+        except Exception:
+            logger.exception(
+                "Error while inserting one record into Qdrant (collection={} point_id={})",
+                collection_name,
+                point_id,
+            )
             return False
 
         return True
@@ -195,8 +199,13 @@ class QdrantProvider(VectorDBInterface):
                     collection_name=collection_name,
                     points=batch_points,
                 )
-            except Exception as e:
-                logger.error(f"Error while inserting batch: {e}")
+            except Exception:
+                logger.exception(
+                    "Error while inserting batch into Qdrant (collection={} start={} end={})",
+                    collection_name,
+                    start,
+                    end,
+                )
                 return False
 
         logger.info(f"Inserted {len(texts)} points into '{collection_name}'.")
@@ -205,15 +214,28 @@ class QdrantProvider(VectorDBInterface):
 
     async def search_by_vector(self, collection_name: str, vector: list, limit: int):
         """Search for the nearest vectors in a collection."""
-        results = self.client.query_points(
-            collection_name=collection_name,
-            query=vector,
-            limit=limit,
-        )
+        try:
+            results = self.client.query_points(
+                collection_name=collection_name,
+                query=vector,
+                limit=limit,
+            )
+        except Exception:
+            logger.exception(
+                "Error while searching Qdrant (collection={} limit={})",
+                collection_name,
+                limit,
+            )
+            return []
 
         results = results.points
 
         if not results:
+            logger.debug(
+                "No Qdrant points matched query (collection={} limit={})",
+                collection_name,
+                limit,
+            )
             return []
 
         retrieved_documents = []
@@ -225,4 +247,9 @@ class QdrantProvider(VectorDBInterface):
                 )
             )
 
+        logger.debug(
+            "Qdrant vector search returned {} results (collection={})",
+            len(retrieved_documents),
+            collection_name,
+        )
         return retrieved_documents

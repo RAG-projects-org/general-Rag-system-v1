@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     # Metrics config
     METRICS_PATH: str = "/metrics"
 
+    # Logging config
+    LOG_LEVEL: str = "INFO"
+    LOG_DIR: str = "logs"
+    LOG_FILE_NAME: str = "app.log"
+    LOG_ROTATION: str = "10 MB"
+    LOG_RETENTION: str = "14 days"
+    LOG_COMPRESSION: str = "zip"
+    LOG_SERIALIZE: bool = False
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",

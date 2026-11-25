@@ -1,5 +1,3 @@
-from langchain_core.documents.base import Document
-from langchain_core.documents.base import Document
 from fastapi import APIRouter, Depends, UploadFile, status, Request
 from fastapi.responses import JSONResponse
 from src.helpers.config import Settings, get_settings
@@ -14,7 +12,6 @@ from src.routes.schemas.data_route_schema import ProcessRequest
 from src.models.enums.response_enum import ResponseSignal
 
 
-from pathlib import Path
 import aiofiles
 from loguru import logger
 import os
@@ -32,6 +29,14 @@ async def upload_data(
     file: UploadFile,
     settings: Settings = Depends(get_settings),
 ):
+    logger.info(
+        "File upload requested (project_id={} filename={} content_type={} size={})",
+        project_id,
+        file.filename,
+        file.content_type,
+        file.size,
+    )
+
     project_model = await ProjectDataBaseModel.create_instance(
         db_client=request.app.state.db_client
     )
@@ -42,7 +47,12 @@ async def upload_data(
     is_vaild, result_signal = data_controller.validate_uploaded_file(file)
 
     if not is_vaild:
-        logger.info(f"Invalid file: {str(result_signal)}")
+        logger.warning(
+            "Uploaded file rejected (project_id={} filename={} reason={})",
+            project_id,
+            file.filename,
+            result_signal,
+        )
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST, content={"signal": result_signal}
         )
@@ -55,13 +65,19 @@ async def upload_data(
         async with aiofiles.open(file_path, "wb") as f:
             while chunk := await file.read(settings.FILE_DEFAULT_CHUNK_SIZE):
                 await f.write(chunk)
-    except Exception as e:
-        logger.error(f"Error while uploading file: {str(e)}")
+    except Exception:
+        logger.exception(
+            "Failed to persist uploaded file (project_id={} filename={} target_path={})",
+            project_id,
+            file.filename,
+            file_path,
+        )
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"signal": ResponseSignal.FILE_UPLOAD_FAILED.value},
         )
 
+    file_size_bytes = os.path.getsize(file_path)
     asset_model = await AssetDataBaseModel.create_instance(
         db_client=request.app.state.db_client
     )
@@ -69,9 +85,17 @@ async def upload_data(
         asset_project_id=project.project_id,
         asset_type=AssetTypeEnum.FILE.value,
         asset_name=file_id,
-        asset_size=os.path.getsize(file_path),
+        asset_size=file_size_bytes,
     )
     asset_record = await asset_model.create_asset(asset_schema)
+
+    logger.info(
+        "File uploaded successfully (project_id={} file_id={} asset_id={} size_bytes={})",
+        project.project_id,
+        asset_record.asset_name,
+        asset_record.asset_id,
+        file_size_bytes,
+    )
 
     return {"signal": result_signal, "file_id": str(asset_record.asset_name)}
 
@@ -84,6 +108,15 @@ async def process_endpoint(
     chunk_size = process_request.chunk_size
     overlap_size = process_request.overlap_size
     do_reset = process_request.do_reset
+
+    logger.info(
+        "File processing started (project_id={} file_id={} chunk_size={} overlap_size={} do_reset={})",
+        project_id,
+        file_id,
+        chunk_size,
+        overlap_size,
+        do_reset,
+    )
 
     project_model = await ProjectDataBaseModel.create_instance(
         db_client=request.app.state.db_client
@@ -112,6 +145,11 @@ async def process_endpoint(
             asset_project_id=project.project_id, asset_name=file_id
         )
         if asset_record is None:
+            logger.warning(
+                "Requested file not found in assets (project_id={} file_id={})",
+                project.project_id,
+                file_id,
+            )
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"signal": ResponseSignal.FILE_NOT_FOUND.value},
@@ -126,6 +164,9 @@ async def process_endpoint(
         }
 
     if len(project_files_ids) == 0:
+        logger.warning(
+            "No files available to process (project_id={})", project.project_id
+        )
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={"signal": ResponseSignal.NO_FILES_TO_PROCESS.value},
@@ -138,26 +179,42 @@ async def process_endpoint(
         _ = await request.app.state.vector_db_client.delete_collection(
             collection_name=collection_name
         )
-        await chunk_db_model.delete_chunks_by_project_id(project.project_id)
-        logger.info(f"Chunks deleted for project: {project.project_id}")
+        deleted_count = await chunk_db_model.delete_chunks_by_project_id(
+            project.project_id
+        )
+        logger.info(
+            "Reset project chunks and vector collection (project_id={} collection={} deleted_chunks={})",
+            project.project_id,
+            collection_name,
+            deleted_count,
+        )
 
     no_recoreds = 0
     no_files_processed = 0
-    for asset_id, file_id in project_files_ids.items():
-        file_content = process_controller.get_file_content(file_id=file_id)
+    for asset_id, current_file_id in project_files_ids.items():
+        file_content = process_controller.get_file_content(file_id=current_file_id)
 
         if file_content is None:
-            logger.error(f"File content not found for file: {file_id}")
+            logger.error(
+                "File content not found or could not be loaded (project_id={} file_id={})",
+                project.project_id,
+                current_file_id,
+            )
             continue
 
         file_chunks = process_controller.process_file_content(
             file_content=file_content,
-            file_id=file_id,
+            file_id=current_file_id,
             chunk_size=chunk_size,
             overlap_size=overlap_size,
         )
 
         if file_chunks is None or len(file_chunks) == 0:
+            logger.error(
+                "File chunking produced no chunks (project_id={} file_id={})",
+                project.project_id,
+                current_file_id,
+            )
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"signal": ResponseSignal.PROCESSING_FAILED.value},
@@ -174,8 +231,22 @@ async def process_endpoint(
             for i, chunk in enumerate(file_chunks)
         ]
 
-        no_recoreds += await chunk_db_model.insert_many_chunks(file_chunks_recorder)
+        inserted = await chunk_db_model.insert_many_chunks(file_chunks_recorder)
+        no_recoreds += inserted
         no_files_processed += 1
+        logger.info(
+            "Processed file into chunks (project_id={} file_id={} chunks_inserted={})",
+            project.project_id,
+            current_file_id,
+            inserted,
+        )
+
+    logger.info(
+        "File processing completed (project_id={} files_processed={} inserted_chunks={})",
+        project.project_id,
+        no_files_processed,
+        no_recoreds,
+    )
 
     return JSONResponse(
         status_code=status.HTTP_200_OK,

@@ -23,10 +23,20 @@ class NLPController(BaseController):
 
     async def reset_vector_db_collection(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
+        logger.info(
+            "Resetting vector DB collection (project_id={} collection={})",
+            project.project_id,
+            collection_name,
+        )
         return await self.vector_db_client.delete_collection(collection_name)
 
     async def get_vector_db_collection_info(self, project: Projects):
         collection_name = self.create_collection_name(project.project_id)
+        logger.debug(
+            "Querying vector DB collection info (project_id={} collection={})",
+            project.project_id,
+            collection_name,
+        )
         collection_info = await self.vector_db_client.get_collection_info(
             collection_name
         )
@@ -51,7 +61,11 @@ class NLPController(BaseController):
         )
 
         if not vectors or not vectors[0]:
-            logger.error("Failed to generate embeddings for chunks")
+            logger.error(
+                "Failed to generate embeddings for chunks (project_id={} chunk_count={})",
+                project.project_id,
+                len(chunks),
+            )
             return 0
 
         actual_embedding_size = len(vectors[0])
@@ -72,6 +86,12 @@ class NLPController(BaseController):
         )
 
         if not is_inserted:
+            logger.error(
+                "Failed to insert vectors into vector DB (project_id={} collection={} chunk_count={})",
+                project.project_id,
+                collection_name,
+                len(chunks),
+            )
             return 0
 
         return len(chunks)
@@ -88,7 +108,11 @@ class NLPController(BaseController):
             query, document_type=DocumentTypeEnum.QUERY.value
         )
         if not vectors:
-            logger.error("Failed to generate embedding for query")
+            logger.error(
+                "Failed to generate embedding for query (project_id={} collection={})",
+                project.project_id,
+                collection_name,
+            )
             return False
 
         if isinstance(vectors, list) and len(vectors) > 0:
@@ -101,9 +125,20 @@ class NLPController(BaseController):
         )
 
         if not search_results:
-            logger.error("Failed to search in vector db")
+            logger.warning(
+                "Vector DB search returned no results (project_id={} collection={} top_k={})",
+                project.project_id,
+                collection_name,
+                top_k,
+            )
             return False
 
+        logger.debug(
+            "Vector DB search succeeded (project_id={} collection={} hits={})",
+            project.project_id,
+            collection_name,
+            len(search_results),
+        )
         return search_results
 
     async def answer_rag_question(
@@ -116,6 +151,10 @@ class NLPController(BaseController):
         # search in vector db
         search_results = await self.search_vector_db(project, query, top_k)
         if not search_results:
+            logger.warning(
+                "Cannot generate RAG answer without retrieved context (project_id={})",
+                project.project_id,
+            )
             return answer, full_prompt, chat_history
 
         # constract llm prompt
@@ -151,6 +190,16 @@ class NLPController(BaseController):
         ]
 
         full_prompt = "\n".join([documents_prompts, footer_prompt])
+        logger.debug(
+            "Invoking LLM generation for RAG answer (project_id={} context_docs={} prompt_chars={})",
+            project.project_id,
+            len(search_results),
+            len(full_prompt),
+        )
         # generate the answer
         answer = self.generation_client.generate_text(full_prompt, chat_history)
+        if not answer:
+            logger.error(
+                "LLM returned empty RAG answer (project_id={})", project.project_id
+            )
         return answer, full_prompt, chat_history

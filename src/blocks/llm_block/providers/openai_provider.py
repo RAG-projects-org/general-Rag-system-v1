@@ -1,9 +1,11 @@
 from src.blocks.llm_block.llm_interface import LLMInterface
 from src.blocks.llm_block.llm_enum import GeneralChatEnum
 
+import time
+from typing import List, Union
+
 from openai import OpenAI
 from loguru import logger
-from typing import List, Union
 
 
 class OpenAiProvider(LLMInterface):
@@ -63,23 +65,44 @@ class OpenAiProvider(LLMInterface):
             self.contruct_prompt(prompt=prompt, role=GeneralChatEnum.USER.value)
         )
 
-        response = self.client.chat.completions.create(
-            model=self.generation_model_id,
-            messages=chat_history,
-            max_tokens=max_output_tokens,
-            temperature=temperature,
-        )
+        start_time = time.perf_counter()
+        try:
+            response = self.client.chat.completions.create(
+                model=self.generation_model_id,
+                messages=chat_history,
+                max_tokens=max_output_tokens,
+                temperature=temperature,
+            )
+        except Exception:
+            logger.exception(
+                "OpenAI text generation failed (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                (time.perf_counter() - start_time) * 1000,
+            )
+            raise
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if (
             not response
             or not response.choices
             or len(response.choices) == 0
             or not response.choices[0].message
         ):
-            logger.error("Error while generating text with OpenAI")
+            logger.error(
+                "Empty response while generating text with OpenAI (model={} duration_ms={:.2f})",
+                self.generation_model_id,
+                duration_ms,
+            )
             return None
 
-        return response.choices[0].message.content
+        content = response.choices[0].message.content
+        logger.info(
+            "OpenAI text generation completed (model={} output_chars={} duration_ms={:.2f})",
+            self.generation_model_id,
+            len(content) if content else 0,
+            duration_ms,
+        )
+        return content
 
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         if not self.client:
@@ -95,23 +118,46 @@ class OpenAiProvider(LLMInterface):
             logger.error("Embedding model not set for OpenAI")
             return None
 
-        response = self.client.embeddings.create(
-            input=texts, model=self.embedding_model_id
-        )
+        start_time = time.perf_counter()
+        try:
+            response = self.client.embeddings.create(
+                input=texts, model=self.embedding_model_id
+            )
+        except Exception:
+            logger.exception(
+                "OpenAI embedding request failed (model={} batch_size={} duration_ms={:.2f})",
+                self.embedding_model_id,
+                len(texts),
+                (time.perf_counter() - start_time) * 1000,
+            )
+            raise
 
+        duration_ms = (time.perf_counter() - start_time) * 1000
         if (
             not response
             or not response.data
             or len(response.data) == 0
             or not response.data[0].embedding
         ):
-            logger.error("ERROR: Embed Text Failed from OpenAi ")
+            logger.error(
+                "OpenAI embedding returned empty result (model={} batch_size={} duration_ms={:.2f})",
+                self.embedding_model_id,
+                len(texts),
+                duration_ms,
+            )
             return None
 
         embeddings = [rec.embedding for rec in response.data]
         if self.embedding_size is None and len(embeddings) > 0:
             self.embedding_size = len(embeddings[0])
 
+        logger.debug(
+            "OpenAI embeddings generated (model={} batch_size={} dim={} duration_ms={:.2f})",
+            self.embedding_model_id,
+            len(embeddings),
+            len(embeddings[0]),
+            duration_ms,
+        )
         return embeddings
 
     def contruct_prompt(self, prompt: str, role: str):
