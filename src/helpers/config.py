@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     # Vector DB config
     VECTOR_DB_PROVIDER_LITERAL: List[str] = None
+    VECTOR_DB_PROVIDER_LITERAL: list = None
     VECTOR_DB_PROVIDER: str
     VECTOR_DB_PATH: str
     VECTOR_DB_DISTANCE_METHOD: str

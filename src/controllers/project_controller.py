@@ -12,6 +12,6 @@ class ProjectController(BaseController):
     def get_project_path(self, project_id: int):
 
         project_dir = Path(self.files_dir / str(project_id))
-        project_dir.mkdir(exist_ok=True)
+        project_dir.mkdir(parents=True, exist_ok=True)
 
         return project_dir
