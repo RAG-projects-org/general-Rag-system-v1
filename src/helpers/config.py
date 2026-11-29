@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     LOG_COMPRESSION: str = "zip"
     LOG_SERIALIZE: bool = False
 
+    # Langfuse config
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",
