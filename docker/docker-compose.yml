@@ -129,6 +129,7 @@ services:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
       - GF_SECURITY_ADMIN_USER=${GRAFANA_USERNAME:-admin}
@@ -137,6 +138,42 @@ services:
       - backend
     depends_on:
       - prometheus
+      - loki
+    restart: always
+
+  # Loki (log storage + query engine)
+  loki:
+    image: grafana/loki:3.5.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    networks:
+      - backend
+    restart: always
+
+  # Alloy (log collector: tails ./logs/app.log and pushes to Loki)
+  alloy:
+    image: grafana/alloy:v1.9.0
+    container_name: alloy
+    ports:
+      - "12345:12345"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../logs:/var/log/app:ro
+      - alloy_data:/var/lib/alloy/data
+    networks:
+      - backend
+    depends_on:
+      - loki
     restart: always
     
 
@@ -194,6 +231,8 @@ volumes:
   qdrant_storage:
   prometheus_data:
   grafana_data:
+  loki_data:
+  alloy_data:
 
 
 
