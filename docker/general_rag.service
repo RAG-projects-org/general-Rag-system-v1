@@ -1,0 +1,24 @@
+[Unit]
+Description=General RAG Service
+After=docker.service network.target
+Requires=docker.service
+
+
+[Service]
+Type=forking
+RemainAfterExit=yes
+User=github_user
+Group=docker
+WorkingDirectory=/home/github_user/projects/general-Rag-system-v1/docker
+ExecStartPre=/bin/bash -c '/usr/bin/docker compose --env-file ../.env down || true'
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/bin/docker compose --env-file ../.env up -d
+ExecStop=/usr/bin/docker compose --env-file ../.env down
+ExecReload=/usr/bin/docker compose --env-file ../.env restart
+TimeoutStartSec=300
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
