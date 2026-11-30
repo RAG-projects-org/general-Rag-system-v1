@@ -30,7 +30,7 @@ async def read_root(
     return {
         "APP_NAME": settings.APP_NAME,
         "APP_VERSION": settings.APP_VERSION,
-        "Current Date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        "Current_Date_Time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
 
 
