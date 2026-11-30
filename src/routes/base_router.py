@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from loguru import logger
 from src.helpers.config import Settings, get_settings
 
+from datetime import datetime
 base_router = APIRouter(
     prefix="/api/v1",
     tags=["api_v1"],
@@ -29,6 +30,7 @@ async def read_root(
     return {
         "APP_NAME": settings.APP_NAME,
         "APP_VERSION": settings.APP_VERSION,
+        "Current Date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
 
 
