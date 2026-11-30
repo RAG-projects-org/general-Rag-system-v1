@@ -1,28 +1,30 @@
-# mini-rag
+# General RAG System v1
 
-A modular, production-ready Retrieval-Augmented Generation (RAG) backend built with **FastAPI**, **Python 3.13+**, **LangChain**, **PostgreSQL (`pgvector`)**, **SQLAlchemy (Async)**, **Alembic**, and **Qdrant**. Supports pluggable LLM and embedding providers (**Google Gemini**, **OpenAI**, **Cohere**) with localized prompt engineering (**English** and **Arabic**).
+A modular, production-ready Retrieval-Augmented Generation (RAG) backend built with **FastAPI**, **Python 3.13+**, **LangChain**, **PostgreSQL (`pgvector`)**, **SQLAlchemy (Async)**, **Alembic**, and **Qdrant**. Supports pluggable LLM and embedding providers (**Google Gemini**, **OpenAI**, **Cohere**), dual vector database backends (**Qdrant** and **pgvector**), localized prompt engineering (**English** and **Arabic**), and full-stack observability (**Loguru**, **Prometheus**, **Grafana**, **Loki**, **Alloy**, and **Langfuse**).
 
 ---
 
 ## 🏗️ Architecture & System Flow
 
-`mini-rag` provides an end-to-end RAG pipeline spanning document ingestion, chunking, relational persistence in PostgreSQL, dense vector embedding, similarity search in Qdrant, localized prompt assembly, and context-grounded LLM response synthesis.
+`General RAG System v1` provides an end-to-end RAG pipeline spanning document ingestion, chunking, relational persistence in PostgreSQL, dense vector embedding, similarity search in Qdrant or `pgvector`, localized prompt assembly, context-grounded LLM response synthesis, and distributed tracing/metrics.
 
 ### System Flow Diagram
 
 ```mermaid
 flowchart TD
-    subgraph Client ["Client Layer"]
+    subgraph Client ["Client & Proxy Layer"]
         User["Client / API Consumer"]
+        Nginx["Nginx Reverse Proxy (:80)"]
     end
 
-    subgraph API ["FastAPI Web Layer"]
-        Lifespan["Lifespan Context<br/>SQLAlchemy AsyncEngine (PostgreSQL) & Qdrant Connect"]
+    subgraph API ["FastAPI Web Layer (:8000 / :8010)"]
+        Middleware["RequestLoggingMiddleware (X-Request-ID)<br/>Prometheus Instrumentator (/metrics)"]
+        Lifespan["Lifespan Context<br/>AsyncEngine (PostgreSQL) | Vector DB | Langfuse Tracing"]
         BaseRoute["GET /api/v1/<br/>(App Metadata)"]
         UploadRoute["POST /api/v1/data/upload/{project_id}<br/>(File Ingestion & Asset Registration)"]
         ProcessRoute["POST /api/v1/data/process/{project_id}<br/>(Text Extraction & Chunking)"]
         PushRoute["POST /api/v1/nlp/index/push/{project_id}<br/>(Embedding Generation & Vector Indexing)"]
-        InfoRoute["GET /api/v1/nlp/index/info/{project_id}<br/>(Collection Statistics & Vectors Count)"]
+        InfoRoute["GET /api/v1/nlp/index/info/{project_id}<br/>(Collection Statistics & Vector Count)"]
         SearchRoute["POST /api/v1/nlp/index/search/{project_id}<br/>(Vector Similarity Search)"]
         AnswerRoute["POST /api/v1/nlp/index/answer/{project_id}<br/>(Full RAG Context-Grounded Answer)"]
     end
@@ -31,13 +33,13 @@ flowchart TD
         PC["ProjectController<br/>Workspace Paths"]
         DC["DataController<br/>MIME & Size Validation"]
         ProcC["ProcessController<br/>TextLoader / PyMuPDFLoader & Splitter"]
-        NLPC["NLPController<br/>Orchestrates Embedding, Search & Generation"]
+        NLPC["NLPController<br/>Orchestrates Indexing, Retrieval & RAG"]
     end
 
     subgraph Blocks ["Pluggable Blocks"]
-        subgraph Embeddings ["Embedding & LLM Block"]
+        subgraph Embeddings ["LLM & Embedding Block"]
             LLMFactory["LLMProviderFactory"]
-            Gemini["GeminiProvider (GenAI SDK)"]
+            Gemini["GeminiProvider (google-genai)"]
             OpenAI["OpenAiProvider"]
             Cohere["CohereProvider (ClientV2)"]
             TemplateParser["TemplateParser<br/>(locales/en & locales/ar)"]
@@ -45,43 +47,49 @@ flowchart TD
 
         subgraph VectorDB ["Vector Database Block"]
             VDBFactory["VectorDbProviderFactory"]
-            Qdrant["QdrantProvider<br/>(Local Embedded / Server)"]
+            Qdrant["QdrantProvider<br/>(Embedded Local Storage)"]
+            PgVector["PgVectorProvider<br/>(PostgreSQL + HNSW/IVFFlat)"]
         end
     end
 
-    subgraph Persistence ["Persistence Layer"]
+    subgraph Persistence ["Persistence & Observability Layer"]
         Disk[("Local Filesystem<br/>assets/files/{project_id}/")]
-        Postgres[("PostgreSQL (pgvector)<br/>projects | assets | chunks")]
+        Postgres[("PostgreSQL (pgvector)<br/>projects | assets | chunks | pgvector_*")]
         QdrantDB[("Qdrant Storage<br/>assets/database/qdrant_db/")]
+        Obs["Observability Stack<br/>Loguru -> Alloy -> Loki -> Grafana<br/>Prometheus <- FastAPI / Qdrant / Exporters<br/>Langfuse (LLM & RAG Traces)"]
     end
 
-    %% Lifecycle
+    %% Entry & Lifecycle
+    User --> Nginx --> Middleware
     Lifespan -->|"Manage Async Pool"| Postgres
-    Lifespan -->|"Connect & Disconnect"| Qdrant
+    Lifespan -->|"Connect & Disconnect"| VectorDB
+    Lifespan -->|"Setup & Flush Traces"| Obs
 
     %% Ingestion Flow
-    User -->|"1. Upload File"| UploadRoute
+    Middleware -->|"1. Upload File"| UploadRoute
     UploadRoute --> DC --> PC --> Disk
     UploadRoute --> Postgres
 
     %% Processing Flow
-    User -->|"2. Process Chunks"| ProcessRoute
+    Middleware -->|"2. Process Chunks"| ProcessRoute
     ProcessRoute --> ProcC --> Disk
     ProcessRoute -->|"Batched Insert"| Postgres
 
     %% Indexing Flow
-    User -->|"3. Push to Vector DB"| PushRoute
+    Middleware -->|"3. Push to Vector DB"| PushRoute
     PushRoute --> NLPC
     NLPC -->|"Fetch Chunks (Paged)"| Postgres
     NLPC -->|"embed_text(chunk)"| Embeddings
-    NLPC -->|"insert_many(vectors)"| Qdrant --> QdrantDB
+    NLPC -->|"insert_many(vectors)"| VDBFactory
+    Qdrant --> QdrantDB
+    PgVector --> Postgres
 
     %% RAG Answer Flow
-    User -->|"4. Ask Question"| AnswerRoute
+    Middleware -->|"4. Ask Question"| AnswerRoute
     AnswerRoute --> NLPC
     NLPC -->|"embed_text(query)"| Embeddings
-    NLPC -->|"search_by_vector"| Qdrant
-    Qdrant -->|"Top-k Chunks"| NLPC
+    NLPC -->|"search_by_vector"| VectorDB
+    VectorDB -->|"Top-k Chunks"| NLPC
     NLPC -->|"Assemble Prompt"| TemplateParser
     NLPC -->|"generate_text(full_prompt)"| Embeddings
     Embeddings -->|"Grounded Answer"| AnswerRoute --> User
@@ -92,7 +100,7 @@ flowchart TD
 ## 🗄️ Persistence & Storage Architecture
 
 ### 1. Relational Database (PostgreSQL + SQLAlchemy Async + Alembic)
-All relational metadata and document chunks are persisted in **PostgreSQL** (`pgvector` image) via SQLAlchemy's `create_async_engine` (`postgresql+asyncpg`), managed with `async_sessionmaker` (`AsyncSession`) and versioned using **Alembic** migrations:
+All relational metadata and document chunks are persisted in **PostgreSQL** (`pgvector/pgvector:0.8.7-pg19-trixie`) via SQLAlchemy's `create_async_engine` (`postgresql+asyncpg`), managed with `async_sessionmaker` (`AsyncSession`) and versioned using **Alembic** migrations:
 
 | Table | ORM Schema | Repository Model | Description, Keys & Indexes |
 | :--- | :--- | :--- | :--- |
@@ -100,221 +108,307 @@ All relational metadata and document chunks are persisted in **PostgreSQL** (`pg
 | **`assets`** | `Assets` | `AssetDataBaseModel` | Ingested file assets associated with projects.<br/>• **Keys**: Primary key `asset_id`, unique `asset_uuid`, foreign key `asset_project_id → projects.project_id`.<br/>• **Fields**: `asset_type`, `asset_name`, `asset_size`, `asset_config` (`JSONB`).<br/>• **Indexes**: `ix_asset_project_id`, `ix_asset_type`. |
 | **`chunks`** | `Chunks` | `ChunkDataBaseModel` | Chunked documents with order indices and `JSONB` metadata.<br/>• **Keys**: Primary key `chunk_id`, unique `chunk_uuid`, foreign keys `chunk_project_id → projects.project_id` and `chunk_asset_id → assets.asset_id`.<br/>• **Indexes**: `ix_chunk_project_id`, `ix_chunk_asset_id`.<br/>• **Operations**: Batched async insertion (`insert_many_chunks`) and paginated retrieval (`get_project_chunks`). |
 
-### 2. Vector Database (Qdrant)
-Dense vector representations are stored and queried using **Qdrant**:
-- **Storage**: Local persistent storage (`assets/database/qdrant_db`) or remote server.
-- **Distance Metrics**: Cosine Similarity (`cosine`) or Dot Product (`dot`).
-- **Dynamic Collection Management**: Automatic dimension validation, recreation upon embedding size mismatch, deterministic point ID formatting (supporting integer PostgreSQL `chunk_id`s and UUIDs), and project-scoped collection naming (`collection_{project_id}`).
-- **pgvector Ready**: The Docker Compose stack runs `pgvector/pgvector` to enable future PostgreSQL-native vector storage alongside Qdrant.
+### 2. Vector Databases (`QdrantProvider` & `PgVectorProvider`)
+Pluggable via `VectorDbProviderFactory` using the unified `VectorDBInterface`. Collection names follow the dimension-aware pattern `collection_{default_vector_size}_{project_id}`:
+
+- **Qdrant (`VECTOR_DB_PROVIDER="qdrant"`)** — `QdrantProvider`:
+  - Uses `qdrant-client` with local persistent storage under `assets/database/{VECTOR_DB_PATH}` (default `assets/database/qdrant_db`).
+  - Supports `cosine` and `dot` distance metrics.
+  - Validates existing collection dimensions and automatically recreates collections on embedding size mismatches, with deterministic UUID/integer point ID formatting.
+- **PostgreSQL `pgvector` (`VECTOR_DB_PROVIDER="pgvector"`)** — `PgVectorProvider`:
+  - Enables `CREATE EXTENSION IF NOT EXISTS vector` on startup.
+  - Dynamically provisions per-collection tables named `pgvector_{collection_name}` (`id`, `text`, `vector(size)`, `chunk_id` FK referencing `chunks.chunk_id`, and `metadata JSONB`).
+  - Automatically builds `HNSW` (or `IVFFlat`) vector indexes once row count reaches `VECTOR_DB_PGVEC_INDEX_THRESHOLD` (default `100`).
+  - Supports `vector_cosine_ops` (`cosine`) and `vector_l2_ops` (`dot`) operator classes and cosine similarity scoring (`1 - (vector <=> :vector)`).
 
 ---
 
-## 🧩 Modular LLM & Vector DB Blocks
+## 🧩 Modular LLM & Prompt Blocks
 
 ### LLM & Embedding Providers (`src/blocks/llm_block/`)
 Pluggable via `LLMProviderFactory` with unified `LLMInterface`:
 
-- **Google Gemini** (`GeminiProvider`):
-  - Uses the modern Google GenAI SDK (`google.genai`).
-  - Supports `v1beta` endpoint for system instructions (`types.GenerateContentConfig`).
-  - Text generation (`gemini-2.5-flash`, `gemini-3.5-flash-lite`, etc.) and embeddings (`gemini-embedding-001`, `gemini-embedding-2`).
-- **OpenAI** (`OpenAiProvider`):
-  - Uses `openai.OpenAI` with optional custom `OPENAI_BASE_URL` support (for OpenAI-compatible gateways/providers).
-  - Supports models such as `gpt-4o-mini`, `gpt-4o`, and `text-embedding-3-small`.
-- **Cohere** (`CohereProvider`):
+- **Google Gemini (`gemini`)** — `GeminiProvider`:
+  - Uses the modern Google GenAI SDK (`google-genai`) with `v1beta` options and `GenerateContentConfig` system instructions.
+  - Supports text generation (e.g., `gemini-3.5-flash`, `gemini-3.5-flash-lite`) and embeddings (`output_dimensionality` configurable via `EMBEDDING_MODEL_SIZE`).
+- **OpenAI (`openai`)** — `OpenAiProvider`:
+  - Uses `openai.OpenAI` with optional custom `OPENAI_BASE_URL` support for OpenAI-compatible gateways or local servers.
+  - Supports chat completions and embeddings.
+- **Cohere (`cohere`)** — `CohereProvider`:
   - Uses `cohere.ClientV2` chat and embed endpoints.
-  - Supports `embed-multilingual-light-v3.0`, `embed-v5.0-fast`, and multilingual embedding models with specific `input_type` optimization (`search_document` vs `search_query`).
+  - Supports multilingual models (e.g., `embed-multilingual-light-v3.0`) with automatic `input_type` handling (`search_document` vs `search_query`) and optional `output_dimension` fallback.
 
 ### Localized Prompt Templates (`src/blocks/llm_block/templates/`)
-- Dynamic language localization managed by `TemplateParser`.
-- Multi-lingual support for both **English** (`locales/en/rag.py`) and **Arabic** (`locales/ar/rag.py`).
-- Automatic fallback mechanisms, case-insensitive key lookups, and safe variable substitution.
+- Managed by `TemplateParser` with `PRIMARY_LANG` and `DEFAULT_LANG` fallback.
+- Multi-lingual support for **English** (`locales/en/rag.py`) and **Arabic** (`locales/ar/rag.py`).
+- Case-insensitive key lookups and safe variable substitution for `system_prompt`, `documents_prompt`, and `footer_prompt`.
+
+---
+
+## 📊 Observability, Logging & Tracing
+
+- **Centralized Logging (`src/helpers/logger.py`)**:
+  - Built on **Loguru**, intercepting standard library, `uvicorn`, `fastapi`, `alembic`, and `sqlalchemy.engine` logs.
+  - Writes formatted logs to stdout and rotating/compressed files (`logs/app.log`, default `10 MB` rotation, `14 days` retention, `zip` compression; optional JSON serialization via `LOG_SERIALIZE=true`).
+  - `RequestLoggingMiddleware` assigns/propagates `X-Request-ID` correlation headers and logs request method, path, status code, duration, and client IP.
+- **Prometheus Metrics (`src/helpers/metrics.py`)**:
+  - Instrumented via `prometheus-fastapi-instrumentator`, exposing request count, latency histograms, and `http_requests_inprogress` at `METRICS_PATH` (default `/metrics`).
+- **Log Aggregation & Dashboards (`docker/`)**:
+  - **Grafana Alloy** tails `logs/app.log`, merges multi-line Python tracebacks, extracts `level` labels and `request_id` structured metadata, and ships them to **Grafana Loki**.
+  - **Prometheus** scrapes FastAPI, Qdrant, `postgres-exporter`, and `node-exporter`.
+  - **Grafana** comes with a pre-provisioned Loki datasource and a dashboard template at [mini-rag-fastapi-observability.json](file:///d:/GAN_AI/Rag_projects/general-Rag-system-v1/docker/grafana/dashboards/mini-rag-fastapi-observability.json).
+- **LLM & RAG Tracing (`src/helpers/tracing.py`)**:
+  - Integrated with **Langfuse** (OpenTelemetry-native v3 SDK).
+  - Gracefully no-ops when `LANGFUSE_TRACING_ENABLED=false` or API keys are omitted.
+  - Captures nested spans for `rag-answer-pipeline`, `rag-retrieve`, `rag-index-chunks`, and per-provider generation/embedding calls with token usage (`input`, `output`, `total`) and latency.
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-mini-rag/
+general-Rag-system-v1/
 ├── assets/
-│   ├── database/                           # Persistent vector database storage
+│   ├── database/                               # Persistent local Qdrant vector storage
 │   │   └── qdrant_db/
-│   └── files/                              # Uploaded documents grouped by project_id
+│   └── files/                                  # Uploaded documents grouped by project_id
 │       └── {project_id}/
 ├── docker/
-│   └── docker-compose.yml                  # Containerized PostgreSQL (pgvector) & MongoDB services
+│   ├── alloy/
+│   │   └── config.alloy                        # Grafana Alloy log-tailing & Loki pipeline
+│   ├── grafana/
+│   │   ├── dashboards/
+│   │   │   └── mini-rag-fastapi-observability.json
+│   │   └── provisioning/datasources/loki.yml   # Pre-provisioned Loki datasource
+│   ├── loki/
+│   │   └── loki-config.yml                     # Loki storage & 14-day retention config
+│   ├── nginx/
+│   │   └── nginx.conf                          # Reverse proxy config for FastAPI
+│   ├── prometheus/
+│   │   └── prometheus.yml                      # Prometheus scrape template (__METRICS_PATH__)
+│   ├── Dockerfile                              # Python 3.13 + uv production image
+│   ├── docker-compose.yml                      # Full 10-service app + DB + monitoring stack
+│   ├── entrypoint.sh                           # Auto-runs Alembic upgrade before Uvicorn
+│   └── README.md                               # Detailed Docker & Compose guide
+├── logs/                                       # Rotating application logs (tailed by Alloy)
+├── notebooks/                                  # Experimentation notebooks (Docling, paths)
 ├── src/
-│   ├── blocks/                             # Pluggable modular components
+│   ├── blocks/
 │   │   ├── llm_block/
-│   │   │   ├── llm_enum.py                 # Provider, chat role, and document enums
-│   │   │   ├── llm_interface.py            # Standardized LLM provider interface
-│   │   │   ├── llm_provider_factory.py     # Provider factory (Gemini, OpenAI, Cohere)
-│   │   │   ├── providers/                  # Concrete LLM/embedding implementations
+│   │   │   ├── llm_enum.py                     # Provider, chat role, and document enums
+│   │   │   ├── llm_interface.py                # Standardized LLM provider interface
+│   │   │   ├── llm_provider_factory.py         # Factory (Gemini, OpenAI, Cohere)
+│   │   │   ├── providers/
 │   │   │   │   ├── cohere_provider.py
 │   │   │   │   ├── gemini_provider.py
 │   │   │   │   └── openai_provider.py
-│   │   │   └── templates/                  # Prompt template parser & localized templates
+│   │   │   └── templates/
 │   │   │       ├── template_parser.py
 │   │   │       └── locales/
-│   │   │           ├── ar/                 # Arabic prompts (rag.py)
-│   │   │           └── en/                 # English prompts (rag.py)
+│   │   │           ├── ar/rag.py               # Arabic prompt templates
+│   │   │           └── en/rag.py               # English prompt templates
 │   │   └── vectordb_block/
-│   │       ├── vectordb_enum.py            # Vector DB and distance metric enums
-│   │       ├── vectordb_interface.py       # Standardized vector DB interface
-│   │       ├── vectordb_provider_factory.py # Vector DB factory
+│   │       ├── vectordb_enum.py                # Vector DB, distance & pgvector index enums
+│   │       ├── vectordb_interface.py           # Standardized vector DB interface
+│   │       ├── vectordb_provider_factory.py    # Factory (Qdrant, PgVector)
 │   │       └── providers/
-│   │           └── qdrant_provider.py      # Qdrant implementation
-│   ├── controllers/                        # Business logic orchestration
-│   │   ├── base_controller.py              # Path resolution & token generator
-│   │   ├── data_controller.py              # File validation, MIME check & cleaning
-│   │   ├── nlp_controller.py               # Vector indexing, search & RAG generation
-│   │   ├── process_controller.py           # Document parsing & text splitting
-│   │   └── project_controller.py           # Filesystem workspace management
-│   ├── helpers/                            # Configuration and utilities
-│   │   ├── config.py                       # Pydantic Settings & environment loader
-│   │   └── get_file_extension.py           # File extension parser helper
-│   ├── models/                             # Async PostgreSQL repositories & ORM schemas
-│   │   ├── asset_data_base_model.py        # Asset repository queries
-│   │   ├── base_data_base_model.py         # Base async SQLAlchemy session wrapper
-│   │   ├── chunk_data_base_model.py        # Chunk batch insert, delete & pagination
-│   │   ├── project_data_base_model.py      # Project repository queries & creation
-│   │   ├── db_schemas/
-│   │   │   └── rag_data_postgres/          # PostgreSQL SQLAlchemy & Alembic package
-│   │   │       ├── README.md               # Alembic migration quickstart
-│   │   │       ├── alembic_example.ini     # Alembic configuration template
-│   │   │       ├── alembic/                # Migration environment & version scripts
-│   │   │       │   ├── env.py
-│   │   │       │   └── versions/
-│   │   │       └── schemas/                # SQLAlchemy ORM & Pydantic schemas
-│   │   │           ├── rag_data_base_schema.py
-│   │   │           ├── rag_data_project_schema.py
-│   │   │           ├── rag_data_asset_schema.py
-│   │   │           └── rag_data_chunks_schema.py
-│   │   └── enums/                          # Core system enums
-│   └── routes/                             # FastAPI endpoint definitions
-│       ├── base_router.py                  # Root metadata routes (/api/v1)
-│       ├── data_router.py                  # Ingestion & processing routes (/api/v1/data)
-│       ├── nlp_router.py                   # Vector indexing, search & RAG routes (/api/v1/nlp)
-│       └── schemas/
-│           ├── data_route_schema.py        # Data route request schemas
-│           └── nlp_route_schema.py         # NLP route request schemas (Push, Search)
-├── .env.example                            # Environment variable template
-├── main.py                                 # Application entrypoint & lifespan management
-├── pyproject.toml                          # Project dependencies and configuration
-└── README.md                               # Project documentation
+│   │           ├── pgvector_provider.py        # PostgreSQL + pgvector implementation
+│   │           └── qdrant_provider.py          # Qdrant implementation
+│   ├── controllers/
+│   │   ├── base_controller.py                  # Path resolution & random token generator
+│   │   ├── data_controller.py                  # File MIME/size validation & sanitization
+│   │   ├── nlp_controller.py                   # Vector indexing, search & traced RAG pipeline
+│   │   ├── process_controller.py               # Document parsing & text splitting
+│   │   └── project_controller.py               # Filesystem workspace management
+│   ├── helpers/
+│   │   ├── config.py                           # Pydantic Settings & environment loader
+│   │   ├── get_file_extension.py               # File extension parser helper
+│   │   ├── logger.py                           # Loguru setup & X-Request-ID middleware
+│   │   ├── metrics.py                          # Prometheus FastAPI instrumentation
+│   │   └── tracing.py                          # Langfuse v3 tracing wrappers & lifecycle
+│   ├── models/
+│   │   ├── asset_data_base_model.py            # Asset repository queries
+│   │   ├── base_data_base_model.py             # Base async SQLAlchemy session wrapper
+│   │   ├── chunk_data_base_model.py            # Chunk batch insert, delete & pagination
+│   │   ├── project_data_base_model.py          # Project repository queries & creation
+│   │   ├── db_schemas/rag_data_postgres/
+│   │   │   ├── alembic/                        # Migration environment & version scripts
+│   │   │   ├── schemas/                        # SQLAlchemy ORM & Pydantic schemas
+│   │   │   ├── alembic_example.ini             # Alembic config template
+│   │   │   └── README.md                       # Alembic quickstart
+│   │   └── enums/                              # Core system enums
+│   └── routes/
+│       ├── base_router.py                      # Root metadata routes (/api/v1)
+│       ├── data_router.py                      # Ingestion & processing routes (/api/v1/data)
+│       ├── nlp_router.py                       # Indexing, search & RAG routes (/api/v1/nlp)
+│       └── schemas/                            # Pydantic request schemas
+├── .env.example                                # Environment variable template
+├── main.py                                     # FastAPI entrypoint & lifespan management
+├── pyproject.toml                              # Dependencies & build config
+├── uv.lock                                     # Locked uv dependency graph
+└── README.md                                   # Project documentation
 ```
 
 ---
 
-## 🚀 Key Features
-
-- **End-to-End RAG Pipeline**: Ingests files, parses text, splits into chunks, computes dense embeddings, indexes into Qdrant, and generates context-grounded answers.
-- **Multi-Tenant Isolation**: Uploads, relational records, chunks, and vector collections are strictly scoped to integer `project_id` namespaces.
-- **PostgreSQL + Alembic Persistence**: Fully asynchronous SQLAlchemy 2.x data access layer (`asyncpg`) with `JSONB` metadata storage, relational integrity, cascade deletes, and versioned Alembic migrations.
-- **Pluggable Architecture**: Switch between **Google Gemini**, **OpenAI** (including custom OpenAI-compatible endpoints), or **Cohere** for both text generation and vector embeddings without changing application code.
-- **Multilingual Localization**: System instructions, document wrappers, and answer footers available in **English** and **Arabic**.
-- **Non-blocking Streaming Uploads**: Memory-efficient file saving using `aiofiles` chunk streaming.
-- **Automated Content Extraction**: Document parsing supporting `.txt` via LangChain `TextLoader` and `.pdf` via `PyMuPDFLoader`.
-- **Configurable Text Chunking**: Recursive character text splitting (`chunk_size`, `overlap_size`) with metadata preservation.
-- **Managed Lifecycle**: Lifespan-managed PostgreSQL connection pooling and Qdrant client connections with automatic startup checks and graceful disposal.
-
----
-
-## 🛠️ Requirements & Setup
+## 🛠️ Setup & Running Instructions
 
 ### Prerequisites
 
-- **Python**: `>= 3.13`
-- **Docker & Docker Compose**: For PostgreSQL (`pgvector`) service
-- **Package Manager**: [uv](https://github.com/astral-sh/uv) (recommended) or `pip`
+- **Python**: `>= 3.13` (for local development)
+- **Package Manager**: [uv](https://github.com/astral-sh/uv)
+- **Docker & Docker Compose v2**: For containerized deployment, PostgreSQL (`pgvector`), Qdrant, and monitoring
 
-### Step-by-Step Installation
+### 1. Configure Environment Variables
 
-1. **Clone the repository**:
+Clone the repository and create `.env` from `.env.example`:
+
+```bash
+git clone <repo-url>
+cd general-Rag-system-v1
+cp .env.example .env
+```
+*(PowerShell: `Copy-Item .env.example .env`)*
+
+Update `.env` with your credentials and preferences:
+
+```env
+APP_NAME="mini-RAG"
+APP_VERSION="0.1"
+
+FILE_ALLOWED_TYPES=["text/plain", "application/pdf"]
+FILE_MAX_SIZE=10 # MB
+FILE_DEFAULT_CHUNK_SIZE=512000 # 512 KB
+
+# PostgreSQL Credentials
+POSTGRES_USERNAME="postgres"
+POSTGRES_PASSWORD="your-postgres-password"
+POSTGRES_HOST="localhost"
+POSTGRES_PORT=5433
+POSTGRES_MAIN_DB="rag_data_postgres"
+
+# LLM & Embedding Providers ("gemini" | "openai" | "cohere")
+GENERATION_PROVIDER="gemini"
+EMBEDDING_PROVIDER="cohere"
+
+OPENAI_API_KEY=""
+OPENAI_BASE_URL=""
+GEMINI_API_KEY="your-gemini-api-key"
+COHERE_API_KEY="your-cohere-api-key"
+
+GENERATION_MODEL_ID_LITERAL=["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+GENERATION_MODEL_ID="gemini-3.5-flash-lite"
+EMBEDDING_MODEL_ID="embed-multilingual-light-v3.0"
+EMBEDDING_MODEL_SIZE=384
+
+INPUT_DAFAULT_MAX_CHARACTERS=32000
+GENERATION_DAFAULT_MAX_TOKENS=200
+GENERATION_DAFAULT_TEMPERATURE=0.1
+
+# Vector DB Config ("qdrant" | "pgvector")
+VECTOR_DB_PROVIDER_LITERAL=["qdrant", "pgvector"]
+VECTOR_DB_PROVIDER="qdrant"
+VECTOR_DB_PATH="qdrant_db"
+VECTOR_DB_DISTANCE_METHOD="cosine" # "cosine" | "dot"
+VECTOR_DB_PGVEC_INDEX_THRESHOLD=100
+
+# Prompt Templates Localization ("en" | "ar")
+DEFAULT_LANG="en"
+PRIMARY_LANG="en"
+
+# Observability: Metrics & Logging
+METRICS_PATH="/metrics"
+LOG_LEVEL="INFO"
+LOG_DIR="logs"
+LOG_FILE_NAME="app.log"
+LOG_ROTATION="10 MB"
+LOG_RETENTION="14 days"
+LOG_COMPRESSION="zip"
+LOG_SERIALIZE=false
+
+# Grafana
+GRAFANA_USERNAME="admin"
+GRAFANA_PASSWORD="admin"
+
+# Langfuse Tracing (optional)
+LANGFUSE_TRACING_ENABLED=true
+LANGFUSE_PUBLIC_KEY=""
+LANGFUSE_SECRET_KEY=""
+LANGFUSE_BASE_URL="http://localhost:3001"
+```
+
+> **Note:** Keep `POSTGRES_HOST="localhost"` and `POSTGRES_PORT=5433` in `.env` for local runs. Docker Compose automatically overrides `POSTGRES_HOST=pgvector`, `POSTGRES_PORT=5432`, and `LANGFUSE_BASE_URL=${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3001}` inside the `fastapi` container.
+
+---
+
+### Option A: Run Full Stack with Docker Compose (Recommended)
+
+The Docker stack launches 10 services: `nginx`, `fastapi`, `pgvector`, `qdrant`, `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, and `postgres-exporter`. Alembic migrations run automatically on `fastapi` container startup via [entrypoint.sh](file:///d:/GAN_AI/Rag_projects/general-Rag-system-v1/docker/entrypoint.sh).
+
+1. **Ensure `alembic.ini` exists** (if you haven't created it yet; it is gitignored and copied into `/app/src/` by Docker):
    ```bash
-   git clone <repo-url>
-   cd mini-rag
+   cp src/models/db_schemas/rag_data_postgres/alembic_example.ini src/models/db_schemas/rag_data_postgres/alembic.ini
    ```
+   *(PowerShell: `Copy-Item src/models/db_schemas/rag_data_postgres/alembic_example.ini src/models/db_schemas/rag_data_postgres/alembic.ini`)*
 
-2. **Configure environment variables**:
-   Create a `.env` file based on `.env.example`:
+2. **Build and start all containers**:
    ```bash
-   cp .env.example .env
+   docker compose --env-file .env -f docker/docker-compose.yml up -d --build
    ```
 
-   Key configuration fields:
-   ```env
-   APP_NAME="mini-RAG"
-   APP_VERSION="0.1"
+3. **Verify services and access UIs**:
 
-   FILE_ALLOWED_TYPES=["text/plain", "application/pdf"]
-   FILE_MAX_SIZE=10
-   FILE_DEFAULT_CHUNK_SIZE=512000
+   | Service | URL |
+   | :--- | :--- |
+   | FastAPI (via Nginx) | `http://localhost/` |
+   | FastAPI Direct & Swagger UI | `http://localhost:8000/docs` (or `http://localhost/docs`) |
+   | Prometheus Metrics Endpoint | `http://localhost:8000/metrics` |
+   | Qdrant Dashboard | `http://localhost:6333/dashboard` |
+   | Prometheus UI | `http://localhost:9090` |
+   | Grafana UI | `http://localhost:3000` |
+   | Loki API | `http://localhost:3100` |
+   | Grafana Alloy UI | `http://localhost:12345` |
 
-   # PostgreSQL Credentials
-   POSTGRES_USERNAME="postgres"
-   POSTGRES_PASSWORD="your-postgres-password"
-   POSTGRES_HOST="localhost"
-   POSTGRES_PORT=5433
-   POSTGRES_MAIN_DB="rag_data_postgres"
-
-   # LLM & Embedding Providers ("gemini" | "openai" | "cohere")
-   GENERATION_PROVIDER="gemini"
-   EMBEDDING_PROVIDER="cohere"
-
-   # API Keys
-   OPENAI_API_KEY=""
-   OPENAI_BASE_URL=""
-   GEMINI_API_KEY="your-gemini-api-key"
-   COHERE_API_KEY="your-cohere-api-key"
-
-   # Models & Dimensions
-   GENERATION_MODEL_ID_LITERAL=["gpt-4o-mini", "gpt-4o"]
-   GENERATION_MODEL_ID="gpt-4o-mini"
-   EMBEDDING_MODEL_ID="embed-multilingual-light-v3.0"
-   EMBEDDING_MODEL_SIZE=384
-
-   INPUT_DAFAULT_MAX_CHARACTERS=32000
-   GENERATION_DAFAULT_MAX_TOKENS=200
-   GENERATION_DAFAULT_TEMPERATURE=0.1
-
-   # Vector DB Config
-   VECTOR_DB_PROVIDER="qdrant"
-   VECTOR_DB_PATH="qdrant_db"
-   VECTOR_DB_DISTANCE_METHOD="cosine"
-
-   # Prompt Templates Localization ("en" | "ar")
-   DEFAULT_LANG="en"
-   PRIMARY_LANG="en"
-   ```
-
-3. **Start the PostgreSQL (`pgvector`) container**:
+4. **Useful Docker commands**:
    ```bash
-   docker compose -f docker/docker-compose.yml --env-file .env up -d pgvector
-   ```
-   Ensure the target database (`rag_data_postgres`) exists in PostgreSQL before running migrations (note: `docker/docker-compose.yml` maps host port `${PGVECTOR_PORT:-5433}:5432`).
+   # Check container health
+   docker compose --env-file .env -f docker/docker-compose.yml ps
 
-4. **Install project dependencies**:
+   # Follow FastAPI logs
+   docker compose --env-file .env -f docker/docker-compose.yml logs -f fastapi
+
+   # Stop containers (keep persistent volumes)
+   docker compose --env-file .env -f docker/docker-compose.yml down
+   ```
+
+See [docker/README.md](file:///d:/GAN_AI/Rag_projects/general-Rag-system-v1/docker/README.md) for full Docker, Nginx, and troubleshooting instructions.
+
+---
+
+### Option B: Run Locally with `uv`
+
+1. **Start PostgreSQL (`pgvector`)**:
+   ```bash
+   docker compose --env-file .env -f docker/docker-compose.yml up -d pgvector
+   ```
+
+2. **Install dependencies**:
    ```bash
    uv sync
    ```
 
-5. **Run Alembic database migrations**:
+3. **Initialize Alembic configuration and apply migrations**:
+   `alembic/env.py` automatically builds the PostgreSQL URL from `.env` via `get_settings()`, so you only need `alembic.ini` present:
    ```bash
-   cd src/models/db_schemas/rag_data_postgres
-   cp alembic_example.ini alembic.ini
-   ```
-   Update `sqlalchemy.url` in `alembic.ini` with your PostgreSQL credentials (e.g., `postgresql+psycopg://postgres:<password>@localhost:5433/rag_data_postgres`), then apply migrations:
-   ```bash
-   uv run alembic upgrade head
-   cd ../../../..
+   cp src/models/db_schemas/rag_data_postgres/alembic_example.ini src/models/db_schemas/rag_data_postgres/alembic.ini
+   uv run alembic -c src/models/db_schemas/rag_data_postgres/alembic.ini upgrade head
    ```
 
-6. **Run the FastAPI application**:
+4. **Start the FastAPI development server**:
    ```bash
    uv run uvicorn main:app --reload --port 8010
    ```
-   Interactive OpenAPI documentation is accessible at `http://127.0.0.1:8010/docs`.
+   Interactive OpenAPI documentation will be available at `http://127.0.0.1:8010/docs`.
 
 ---
 
@@ -334,9 +428,9 @@ mini-rag/
 
 ### 2. Upload Document
 - **Endpoint**: `POST /api/v1/data/upload/{project_id}`
-- **Description**: Validates and saves uploaded document under `assets/files/{project_id}/`, creating/retrieving the project and registering the asset in PostgreSQL.
+- **Description**: Validates MIME type and size, streams the file to `assets/files/{project_id}/`, auto-creates the project if needed, and registers the asset in PostgreSQL.
 - **Parameters**:
-  - `project_id` (path): Integer project identifier (auto-created if it does not exist).
+  - `project_id` (path): Integer project identifier.
   - `file` (form-data): File to upload (`.pdf` or `.txt`).
 - **Response**:
   ```json
@@ -350,7 +444,7 @@ mini-rag/
 
 ### 3. Process & Chunk Documents
 - **Endpoint**: `POST /api/v1/data/process/{project_id}`
-- **Description**: Extracts content from project documents, splits into overlapping chunks, and batch inserts chunks into PostgreSQL.
+- **Description**: Loads `.txt` (`TextLoader`) or `.pdf` (`PyMuPDFLoader`) files, splits text into chunks, and batch-inserts chunk records into PostgreSQL. Setting `do_reset: true` deletes existing project chunks and resets the vector collection.
 - **Request Body** (`application/json`):
   ```json
   {
@@ -360,6 +454,7 @@ mini-rag/
     "do_reset": false
   }
   ```
+  *(Omit `file_id` or set to `null` to process all uploaded files in the project.)*
 - **Response**:
   ```json
   {
@@ -373,7 +468,7 @@ mini-rag/
 
 ### 4. Index Chunks into Vector Database
 - **Endpoint**: `POST /api/v1/nlp/index/push/{project_id}`
-- **Description**: Generates dense vector embeddings for all project chunks stored in PostgreSQL and indexes them into the project's Qdrant vector collection.
+- **Description**: Reads project chunks from PostgreSQL in pages of 50, generates dense embeddings via `EMBEDDING_PROVIDER`, and upserts vectors into the configured `VECTOR_DB_PROVIDER` (`qdrant` or `pgvector`).
 - **Request Body** (`application/json`):
   ```json
   {
@@ -392,8 +487,8 @@ mini-rag/
 
 ### 5. Vector Index Information
 - **Endpoint**: `GET /api/v1/nlp/index/info/{project_id}`
-- **Description**: Returns Qdrant collection metadata, including points count and vector configuration.
-- **Response**:
+- **Description**: Returns vector collection metadata (`Qdrant` collection stats or `pgvector` table name & `record_count`).
+- **Response** (`qdrant` example):
   ```json
   {
     "message": "Project index info",
@@ -409,7 +504,7 @@ mini-rag/
 
 ### 6. Semantic Similarity Search
 - **Endpoint**: `POST /api/v1/nlp/index/search/{project_id}`
-- **Description**: Embeds the query and retrieves the top-k most similar document chunks from Qdrant.
+- **Description**: Embeds the query and retrieves the `top_k` most similar chunks from the configured vector database.
 - **Request Body** (`application/json`):
   ```json
   {
@@ -434,7 +529,7 @@ mini-rag/
 
 ### 7. RAG Question Answering
 - **Endpoint**: `POST /api/v1/nlp/index/answer/{project_id}`
-- **Description**: Executes the complete RAG loop: performs vector search for query context, formats localized prompt templates, and generates an accurate, hallucination-free answer with the configured LLM.
+- **Description**: Executes the traced RAG pipeline: retrieves top-k chunks, formats localized prompt templates (`en` or `ar`), and generates a context-grounded answer via `GENERATION_PROVIDER`.
 - **Request Body** (`application/json`):
   ```json
   {
@@ -446,8 +541,8 @@ mini-rag/
   ```json
   {
     "message": "RAG answer",
-    "query_results": "Based on the provided documents, Abdelrahman Mohamed has focused primarily on AI, LLM technologies, and AI engineering...",
-    "full_prompt": "## Document No: 1\n### Content: ...\n\nBased only on the above documents, please generate an answer for the user.\n## Question:\nSummarize the applicant's experience in artificial intelligence.\n\n## Answer:",
+    "query_results": "Based on the provided documents...",
+    "full_prompt": "## Document No: 1\n### Content: ...\n\n## Question:\n...",
     "chat_history": [
       {
         "role": "system",
@@ -467,15 +562,13 @@ mini-rag/
 
 - [x] Data ingestion, file validation, and name sanitization
 - [x] Project workspace multi-tenancy (`assets/files/{project_id}`)
-- [x] Document text extraction (`.pdf` via PyMuPDFLoader, `.txt` via TextLoader)
-- [x] Document chunking & text splitting (`RecursiveCharacterTextSplitter`)
-- [x] Migration from MongoDB to **PostgreSQL (`pgvector`)** with async **SQLAlchemy 2.x** (`asyncpg`)
-- [x] Relational ORM schemas (`projects`, `assets`, `chunks`) with `JSONB` metadata & **Alembic** migrations
-- [x] Docker Compose `pgvector` service with environment binding
+- [x] Document text extraction (`.pdf` via `PyMuPDFLoader`, `.txt` via `TextLoader`) and chunking
+- [x] PostgreSQL (`pgvector`) persistence with async **SQLAlchemy 2.x** (`asyncpg`) and **Alembic** migrations
 - [x] Multi-provider LLM & dense embedding support (**Google Gemini**, **OpenAI** with custom base URL, **Cohere**)
-- [x] Vector database indexing, collection lifecycle, and similarity search (**Qdrant**)
+- [x] Dual Vector DB backends: **Qdrant** and **pgvector** (with automatic HNSW/IVFFlat indexing)
 - [x] Multi-language prompt template localization (**English** & **Arabic**)
 - [x] End-to-end RAG retrieval, context assembly, and LLM answer generation
-- [ ] `pgvector` vector database provider implementation
+- [x] Production Dockerization with **Nginx** reverse proxy & automated Alembic entrypoint
+- [x] Full observability stack (**Loguru** + **Alloy** + **Loki**, **Prometheus**, **Grafana**, **Langfuse** tracing)
 - [ ] Hybrid search (Dense vector + BM25 sparse keyword search)
 - [ ] Reranking layer (Cohere Rerank / Cross-Encoder)
