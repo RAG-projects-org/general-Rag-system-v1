@@ -1,4 +1,6 @@
 from functools import lru_cache
+from typing import List
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +22,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = None
     COHERE_API_KEY: str = None
 
-    GENERATION_MODEL_ID_LITERAL: list = None
+    GENERATION_MODEL_ID_LITERAL: List[str] = None
     GENERATION_MODEL_ID: str = None
     EMBEDDING_MODEL_ID: str = None
     EMBEDDING_MODEL_SIZE: int = None
@@ -30,11 +32,14 @@ class Settings(BaseSettings):
     GENERATION_DAFAULT_TEMPERATURE: float = None
 
     # Vector DB config
+    VECTOR_DB_PROVIDER_LITERAL: List[str] = None
+    VECTOR_DB_PROVIDER_LITERAL: list = None
     VECTOR_DB_PROVIDER: str
     VECTOR_DB_PATH: str
     VECTOR_DB_DISTANCE_METHOD: str
+    VECTOR_DB_PGVEC_INDEX_THRESHOLD: int = 100
 
-    ######### prompt templates config #############    ###
+    ######### prompt templates config ################
     DEFAULT_LANG: str
     PRIMARY_LANG: str
 
@@ -44,7 +49,29 @@ class Settings(BaseSettings):
     POSTGRES_HOST: str
     POSTGRES_PORT: str
     POSTGRES_MAIN_DB: str
-  
+
+    # Metrics config
+    METRICS_PATH: str = "/metrics"
+
+    # Logging config
+    LOG_LEVEL: str = "INFO"
+    LOG_DIR: str = "logs"
+    LOG_FILE_NAME: str = "app.log"
+    LOG_ROTATION: str = "10 MB"
+    LOG_RETENTION: str = "14 days"
+    LOG_COMPRESSION: str = "zip"
+    LOG_SERIALIZE: bool = False
+
+    # Langfuse tracing config
+    LANGFUSE_TRACING_ENABLED: bool = True
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
+
+    # Langfuse config
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

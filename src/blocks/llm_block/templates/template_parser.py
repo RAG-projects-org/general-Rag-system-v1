@@ -45,6 +45,11 @@ class TemplateParser:
         if os.path.exists(language_path):
             self.language = target_language
         else:
+            logger.warning(
+                "Requested locale '{}' not found; falling back to default '{}'",
+                target_language,
+                self.default_language,
+            )
             self.language = self.default_language
 
     def get_template(self, template_name: str) -> str:

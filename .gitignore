@@ -228,3 +228,7 @@ main_test.py
 mongodb
 
 alembic.ini
+
+# Application logs
+logs/*
+!logs/.gitkeep

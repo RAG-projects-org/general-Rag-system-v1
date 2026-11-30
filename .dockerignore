@@ -1,0 +1,30 @@
+# Git & editor files
+.git
+.gitignore
+.vscode
+.idea
+
+# Python environments & caches
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Secrets & local files
+.env
+.env.*
+!.env.example
+
+# Non-runtime project files
+docker/*
+!docker/entrypoint.sh
+notebooks
+assets
+logs
+qdrant_db
+main_test.py
+test.txt

@@ -1,42 +1,242 @@
 services:
-  mongodb:
-    image: mongo:9.0-resolute
-    container_name: mongodb
+
+  # FastAPI app
+  fastapi:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+    container_name: fastapi
     ports:
-      - "${MONGODB_PORT:-27007}:27017"
+      - "8000:8000"
     volumes:
-      - mongodata:/data/db
-    env_file:
-      - ../.env
-    environment:
-      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD}
-      - MONGO_INITDB_DATABASE=${MONGODB_DATABASE}
+      - ../main.py:/app/main.py
+      - ../src:/app/src
+      - ../logs:/app/logs
+      - fastapi_assets:/app/assets
     networks:
       - backend
     restart: always
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      pgvector:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: pgvector
+      POSTGRES_PORT: 5432
+      LANGFUSE_BASE_URL: ${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+
+    
+
+  # NGINX server
+  nginx:
+    image: nginx:stable-trixie-perl
+    container_name: nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - backend
+    restart: always
+    depends_on:
+      - fastapi
   
+
+  # postgresql with pgvector extension
   pgvector:
     image: pgvector/pgvector:0.8.7-pg19-trixie
     container_name: pgvector
     ports:
-      - "${PGVECTOR_PORT:-5433}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_MAIN_DB:-postgres}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - pgvectordata:/var/lib/postgresql/data
     networks:
       - backend
     restart: always
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+
+  # Qdrant
+  qdrant:
+    image: qdrant/qdrant:v1.20
+    container_name: qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    networks:
+      - backend
+    restart: always
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && echo -e 'GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.1 200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:v3
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - prometheus_data:/prometheus
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml.tmpl:ro
+    environment:
+      METRICS_PATH: ${METRICS_PATH:-/metrics}
+    networks:
+      - backend
+    depends_on:
+      - qdrant
+      - postgres-exporter
+    restart: always
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed "s|__METRICS_PATH__|$$METRICS_PATH|g" /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml
+        exec /bin/prometheus "$$@"
+      - --
+    command:
+      - '--config.file=/tmp/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+ 
+      
+    
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:13.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USERNAME:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - backend
+    depends_on:
+      - prometheus
+      - loki
+    restart: always
+
+  # Loki (log storage + query engine)
+  loki:
+    image: grafana/loki:3.5.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    networks:
+      - backend
+    restart: always
+
+  # Alloy (log collector: tails ./logs/app.log and pushes to Loki)
+  alloy:
+    image: grafana/alloy:v1.9.0
+    container_name: alloy
+    ports:
+      - "12345:12345"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../logs:/var/log/app:ro
+      - alloy_data:/var/lib/alloy/data
+    networks:
+      - backend
+    depends_on:
+      - loki
+    restart: always
+    
+
+  # Node exporter
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    container_name: node-exporter
+    pid: host
+    ports:
+      - "9100:9100"
+    volumes:
+      - /:/rootfs:ro
+    networks:
+      - backend
+    restart: always
+    command:
+      - '--path.rootfs=/rootfs'
+      - '--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker|var/lib/containerd|var/lib/kubelet)($$|/)'
+      
+
+  # postgres exporter
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: postgres-exporter
+    ports:
+      - "9187:9187"
+    command:
+      - "--web.telemetry-path=${METRICS_PATH:-/metrics}"
+    environment:
+      DATA_SOURCE_URI: "pgvector:5432/${POSTGRES_MAIN_DB:-postgres}?sslmode=disable"
+      DATA_SOURCE_USER: ${POSTGRES_USERNAME:-postgres}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    networks:
+      - backend
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9187${METRICS_PATH:-/metrics} || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 
 
 networks:
   backend:
+     driver: bridge
 
 volumes:
-  mongodata:
+  fastapi_assets:
   pgvectordata:
+  qdrant_storage:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  alloy_data:
 
 
 

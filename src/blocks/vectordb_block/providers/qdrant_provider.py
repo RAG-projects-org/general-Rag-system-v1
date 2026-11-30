@@ -11,9 +11,15 @@ from src.models.db_schemas.rag_data_postgres.schemas import RetrievedDocumentSch
 class QdrantProvider(VectorDBInterface):
     """Qdrant vector database provider implementing VectorDBInterface."""
 
-    def __init__(self, db_path: str, distance_method: str):
+    def __init__(
+        self,
+        db_client: str,
+        default_vector_size: int = 768,
+        distance_method: str = None,
+        index_threshold: int = 100,
+    ):
         self.client: Optional[QdrantClient] = None
-        self.db_path = db_path
+        self.db_client = db_client  # path to the database
 
         if distance_method == DistanceMethodEnums.COSINE.value:
             self.distance_method = models.Distance.COSINE
@@ -25,32 +31,35 @@ class QdrantProvider(VectorDBInterface):
             )
             self.distance_method = models.Distance.COSINE
 
-    def connect(self):
-        """Connect to the Qdrant database at the configured path."""
-        self.client = QdrantClient(path=self.db_path)
-        logger.info(f"Connected to Qdrant at '{self.db_path}'.")
+        self.default_vector_size = default_vector_size
+        self.index_threshold = index_threshold
 
-    def disconnect(self):
+    async def connect(self):
+        """Connect to the Qdrant database at the configured path."""
+        self.client = QdrantClient(path=self.db_client)
+        logger.info(f"Connected to Qdrant at '{self.db_client}'.")
+
+    async def disconnect(self):
         """Disconnect from the Qdrant database."""
         self.client = None
         logger.info("Disconnected from Qdrant.")
 
-    def is_collection_existed(self, collection_name: str) -> bool:
+    async def is_collection_existed(self, collection_name: str) -> bool:
         """Check whether a collection exists."""
         return self.client.collection_exists(collection_name=collection_name)
 
-    def list_all_collections(self) -> List:
+    async def list_all_collections(self) -> List:
         """List all collection names."""
         return self.client.get_collections()
 
-    def get_collection_info(self, collection_name: str) -> dict:
+    async def get_collection_info(self, collection_name: str) -> dict:
         """Return metadata about a collection."""
         info = self.client.get_collection(collection_name=collection_name)
         return info
 
-    def delete_collection(self, collection_name: str):
+    async def delete_collection(self, collection_name: str):
         """Delete a collection by name."""
-        if self.is_collection_existed(collection_name):
+        if await self.is_collection_existed(collection_name):
             self.client.delete_collection(collection_name=collection_name)
             logger.info(f"Deleted collection '{collection_name}'.")
 
@@ -58,7 +67,7 @@ class QdrantProvider(VectorDBInterface):
 
         return False
 
-    def create_collection(
+    async def create_collection(
         self,
         collection_name: str,
         embedding_size: int,
@@ -66,9 +75,9 @@ class QdrantProvider(VectorDBInterface):
     ):
         """Create a new collection. Optionally reset an existing one first."""
         if do_reset:
-            self.delete_collection(collection_name)
+            await self.delete_collection(collection_name)
 
-        if self.is_collection_existed(collection_name):
+        if await self.is_collection_existed(collection_name):
             try:
                 info = self.client.get_collection(collection_name=collection_name)
                 existing_size = None
@@ -83,11 +92,11 @@ class QdrantProvider(VectorDBInterface):
                         f"Existing collection '{collection_name}' vector size ({existing_size}) "
                         f"does not match requested embedding size ({embedding_size}). Recreating collection."
                     )
-                    self.delete_collection(collection_name)
+                    await self.delete_collection(collection_name)
             except Exception as e:
                 logger.warning(f"Could not verify existing collection dimension: {e}")
 
-        if not self.is_collection_existed(collection_name):
+        if not await self.is_collection_existed(collection_name):
             self.client.create_collection(
                 collection_name=collection_name,
                 vectors_config=models.VectorParams(
@@ -96,7 +105,7 @@ class QdrantProvider(VectorDBInterface):
                 ),
             )
             logger.info(
-                f"Created collection '{collection_name}' "
+                f"Created new qdrant collection '{collection_name}' "
                 f"(size={embedding_size}, distance={self.distance_method})."
             )
 
@@ -116,7 +125,7 @@ class QdrantProvider(VectorDBInterface):
         except (ValueError, AttributeError):
             return str(uuid.uuid5(uuid.NAMESPACE_OID, str(point_id)))
 
-    def insert_one(
+    async def insert_one(
         self,
         collection_name: str,
         text: str,
@@ -125,7 +134,7 @@ class QdrantProvider(VectorDBInterface):
         record_id: str = None,
     ):
         """Insert a single point into a collection."""
-        if not self.is_collection_existed(collection_name):
+        if not await self.is_collection_existed(collection_name):
             logger.error(
                 f"Can not insert new record to non-existed collection: {collection_name}"
             )
@@ -146,13 +155,17 @@ class QdrantProvider(VectorDBInterface):
                     )
                 ],
             )
-        except Exception as e:
-            logger.error(f"Error while inserting one record: {e}")
+        except Exception:
+            logger.exception(
+                "Error while inserting one record into Qdrant (collection={} point_id={})",
+                collection_name,
+                point_id,
+            )
             return False
 
         return True
 
-    def insert_many(
+    async def insert_many(
         self,
         collection_name: str,
         texts: list,
@@ -186,25 +199,43 @@ class QdrantProvider(VectorDBInterface):
                     collection_name=collection_name,
                     points=batch_points,
                 )
-            except Exception as e:
-                logger.error(f"Error while inserting batch: {e}")
+            except Exception:
+                logger.exception(
+                    "Error while inserting batch into Qdrant (collection={} start={} end={})",
+                    collection_name,
+                    start,
+                    end,
+                )
                 return False
 
         logger.info(f"Inserted {len(texts)} points into '{collection_name}'.")
 
         return True
 
-    def search_by_vector(self, collection_name: str, vector: list, limit: int):
+    async def search_by_vector(self, collection_name: str, vector: list, limit: int):
         """Search for the nearest vectors in a collection."""
-        results = self.client.query_points(
-            collection_name=collection_name,
-            query=vector,
-            limit=limit,
-        )
+        try:
+            results = self.client.query_points(
+                collection_name=collection_name,
+                query=vector,
+                limit=limit,
+            )
+        except Exception:
+            logger.exception(
+                "Error while searching Qdrant (collection={} limit={})",
+                collection_name,
+                limit,
+            )
+            return []
 
         results = results.points
 
         if not results:
+            logger.debug(
+                "No Qdrant points matched query (collection={} limit={})",
+                collection_name,
+                limit,
+            )
             return []
 
         retrieved_documents = []
@@ -216,4 +247,9 @@ class QdrantProvider(VectorDBInterface):
                 )
             )
 
+        logger.debug(
+            "Qdrant vector search returned {} results (collection={})",
+            len(retrieved_documents),
+            collection_name,
+        )
         return retrieved_documents

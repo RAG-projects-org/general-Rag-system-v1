@@ -1,4 +1,5 @@
 from typing import List, Optional
+from loguru import logger
 from sqlalchemy import select
 
 from .base_data_base_model import BaseDataBaseModel
@@ -21,6 +22,12 @@ class AssetDataBaseModel(BaseDataBaseModel):
             session.add(asset_schema)
             await session.commit()
             await session.refresh(asset_schema)
+            logger.debug(
+                "Created asset record in DB (asset_id={} project_id={} name={})",
+                asset_schema.asset_id,
+                asset_schema.asset_project_id,
+                asset_schema.asset_name,
+            )
             return asset_schema
 
     async def get_all_project_assets(
