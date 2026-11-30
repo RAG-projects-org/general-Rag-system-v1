@@ -7,6 +7,8 @@ from typing import List, Union
 import cohere
 from loguru import logger
 
+from src.helpers.tracing import observe, update_current_generation
+
 
 class CohereProvider(LLMInterface):
     """
@@ -45,6 +47,12 @@ class CohereProvider(LLMInterface):
         self.embedding_model_id = model_id
         self.embedding_size = embedding_size
 
+    @observe(
+        name="cohere-generate-text",
+        as_type="generation",
+        capture_input=False,
+        capture_output=False,
+    )
     def generate_text(
         self,
         prompt: str,
@@ -89,15 +97,28 @@ class CohereProvider(LLMInterface):
                 max_tokens=max_output_tokens,
                 temperature=temperature,
             )
-        except Exception:
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            update_current_generation(
+                model=self.generation_model_id,
+                model_parameters={
+                    "max_tokens": max_output_tokens,
+                    "temperature": temperature,
+                },
+                input=chat_history,
+                level="ERROR",
+                status_message=str(exc),
+                metadata={"provider": "cohere", "duration_ms": round(duration_ms, 2)},
+            )
             logger.exception(
                 "Cohere text generation failed (model={} duration_ms={:.2f})",
                 self.generation_model_id,
-                (time.perf_counter() - start_time) * 1000,
+                duration_ms,
             )
             raise
 
         duration_ms = (time.perf_counter() - start_time) * 1000
+        usage_details = self._extract_chat_usage_details(response)
         if (
             not response
             or not response.message
@@ -105,6 +126,18 @@ class CohereProvider(LLMInterface):
             or len(response.message.content) == 0
             or not response.message.content[0].text
         ):
+            update_current_generation(
+                model=self.generation_model_id,
+                model_parameters={
+                    "max_tokens": max_output_tokens,
+                    "temperature": temperature,
+                },
+                input=chat_history,
+                usage_details=usage_details,
+                level="ERROR",
+                status_message="Empty response from Cohere",
+                metadata={"provider": "cohere", "duration_ms": round(duration_ms, 2)},
+            )
             logger.error(
                 "Empty response while generating text with Cohere (model={} duration_ms={:.2f})",
                 self.generation_model_id,
@@ -113,6 +146,17 @@ class CohereProvider(LLMInterface):
             return None
 
         generated_text = response.message.content[0].text
+        update_current_generation(
+            model=self.generation_model_id,
+            model_parameters={
+                "max_tokens": max_output_tokens,
+                "temperature": temperature,
+            },
+            input=chat_history,
+            output=generated_text,
+            usage_details=usage_details,
+            metadata={"provider": "cohere", "duration_ms": round(duration_ms, 2)},
+        )
         logger.info(
             "Cohere text generation completed (model={} output_chars={} duration_ms={:.2f})",
             self.generation_model_id,
@@ -121,6 +165,12 @@ class CohereProvider(LLMInterface):
         )
         return generated_text
 
+    @observe(
+        name="cohere-embed-text",
+        as_type="embedding",
+        capture_input=False,
+        capture_output=False,
+    )
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         """
         Generate an embedding vector for the given text.
@@ -160,6 +210,11 @@ class CohereProvider(LLMInterface):
             embed_kwargs["output_dimension"] = self.embedding_size
 
         start_time = time.perf_counter()
+        embed_input_summary = {
+            "batch_size": len(texts),
+            "input_type": input_type,
+            "preview": texts[0][:200] if texts else "",
+        }
         try:
             response = self.client.embed(**embed_kwargs)
         except Exception as e:
@@ -172,21 +227,41 @@ class CohereProvider(LLMInterface):
                 embed_kwargs.pop("output_dimension", None)
                 response = self.client.embed(**embed_kwargs)
             else:
+                duration_ms = (time.perf_counter() - start_time) * 1000
+                update_current_generation(
+                    model=self.embedding_model_id,
+                    input=embed_input_summary,
+                    level="ERROR",
+                    status_message=str(e),
+                    metadata={
+                        "provider": "cohere",
+                        "duration_ms": round(duration_ms, 2),
+                    },
+                )
                 logger.exception(
                     "Cohere embedding request failed (model={} batch_size={} duration_ms={:.2f})",
                     self.embedding_model_id,
                     len(texts),
-                    (time.perf_counter() - start_time) * 1000,
+                    duration_ms,
                 )
                 raise
 
         duration_ms = (time.perf_counter() - start_time) * 1000
+        usage_details = self._extract_embed_usage_details(response)
         if (
             not response
             or not response.embeddings
             or not response.embeddings.float
             or len(response.embeddings.float) == 0
         ):
+            update_current_generation(
+                model=self.embedding_model_id,
+                input=embed_input_summary,
+                usage_details=usage_details,
+                level="ERROR",
+                status_message="Empty embedding result from Cohere",
+                metadata={"provider": "cohere", "duration_ms": round(duration_ms, 2)},
+            )
             logger.error(
                 "Cohere embedding returned empty result (model={} batch_size={} duration_ms={:.2f})",
                 self.embedding_model_id,
@@ -199,6 +274,16 @@ class CohereProvider(LLMInterface):
         if self.embedding_size is None and len(embeddings) > 0:
             self.embedding_size = len(embeddings[0])
 
+        update_current_generation(
+            model=self.embedding_model_id,
+            input=embed_input_summary,
+            output={
+                "vectors_count": len(embeddings),
+                "embedding_dim": len(embeddings[0]),
+            },
+            usage_details=usage_details,
+            metadata={"provider": "cohere", "duration_ms": round(duration_ms, 2)},
+        )
         logger.debug(
             "Cohere embeddings generated (model={} batch_size={} dim={} duration_ms={:.2f})",
             self.embedding_model_id,
@@ -226,3 +311,35 @@ class CohereProvider(LLMInterface):
     def _process_text(self, text: str) -> str:
         """Truncate and strip text to the configured max character limit."""
         return text[: self.default_input_max_characters].strip()
+
+    @staticmethod
+    def _extract_chat_usage_details(response) -> dict[str, int] | None:
+        """Extract Langfuse-compatible token usage counts from a Cohere V2 chat response."""
+        usage = getattr(response, "usage", None)
+        tokens = getattr(usage, "tokens", None) or getattr(usage, "billed_units", None)
+        if not tokens:
+            return None
+
+        details: dict[str, int] = {}
+        input_tokens = getattr(tokens, "input_tokens", None)
+        output_tokens = getattr(tokens, "output_tokens", None)
+        if input_tokens is not None:
+            details["input"] = int(input_tokens)
+        if output_tokens is not None:
+            details["output"] = int(output_tokens)
+        if "input" in details and "output" in details:
+            details["total"] = details["input"] + details["output"]
+        return details or None
+
+    @staticmethod
+    def _extract_embed_usage_details(response) -> dict[str, int] | None:
+        """Extract Langfuse-compatible token usage counts from a Cohere embed response."""
+        meta = getattr(response, "meta", None)
+        billed_units = getattr(meta, "billed_units", None)
+        if not billed_units:
+            return None
+
+        input_tokens = getattr(billed_units, "input_tokens", None)
+        if input_tokens is None:
+            return None
+        return {"input": int(input_tokens), "total": int(input_tokens)}

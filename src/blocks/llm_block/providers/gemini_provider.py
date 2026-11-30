@@ -8,6 +8,8 @@ from google import genai
 from google.genai import types
 from loguru import logger
 
+from src.helpers.tracing import observe, update_current_generation
+
 
 class GeminiProvider(LLMInterface):
     """
@@ -49,6 +51,12 @@ class GeminiProvider(LLMInterface):
         self.embedding_model_id = model_id
         self.embedding_size = embedding_size
 
+    @observe(
+        name="gemini-generate-text",
+        as_type="generation",
+        capture_input=False,
+        capture_output=False,
+    )
     def generate_text(
         self,
         prompt: str,
@@ -118,16 +126,47 @@ class GeminiProvider(LLMInterface):
                 contents=contents,
                 config=types.GenerateContentConfig(**config_params),
             )
-        except Exception:
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            update_current_generation(
+                model=self.generation_model_id,
+                model_parameters={
+                    "max_output_tokens": max_output_tokens,
+                    "temperature": temperature,
+                },
+                input={
+                    "system_instruction": system_instruction,
+                    "contents": contents,
+                },
+                level="ERROR",
+                status_message=str(exc),
+                metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+            )
             logger.exception(
                 "Error while generating text with Gemini (model={} duration_ms={:.2f})",
                 self.generation_model_id,
-                (time.perf_counter() - start_time) * 1000,
+                duration_ms,
             )
             return None
 
         duration_ms = (time.perf_counter() - start_time) * 1000
+        usage_details = self._extract_usage_details(response)
         if not response or not response.text:
+            update_current_generation(
+                model=self.generation_model_id,
+                model_parameters={
+                    "max_output_tokens": max_output_tokens,
+                    "temperature": temperature,
+                },
+                input={
+                    "system_instruction": system_instruction,
+                    "contents": contents,
+                },
+                usage_details=usage_details,
+                level="ERROR",
+                status_message="Empty response from Gemini",
+                metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+            )
             logger.error(
                 "Empty response while generating text with Gemini (model={} duration_ms={:.2f})",
                 self.generation_model_id,
@@ -135,6 +174,20 @@ class GeminiProvider(LLMInterface):
             )
             return None
 
+        update_current_generation(
+            model=self.generation_model_id,
+            model_parameters={
+                "max_output_tokens": max_output_tokens,
+                "temperature": temperature,
+            },
+            input={
+                "system_instruction": system_instruction,
+                "contents": contents,
+            },
+            output=response.text,
+            usage_details=usage_details,
+            metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+        )
         logger.info(
             "Gemini text generation completed (model={} output_chars={} duration_ms={:.2f})",
             self.generation_model_id,
@@ -143,6 +196,12 @@ class GeminiProvider(LLMInterface):
         )
         return response.text
 
+    @observe(
+        name="gemini-embed-text",
+        as_type="embedding",
+        capture_input=False,
+        capture_output=False,
+    )
     def embed_text(self, text: Union[str, List[str]], document_type: str = None):
         """
         Generate embedding vector(s) for the given text or list of texts.
@@ -174,18 +233,31 @@ class GeminiProvider(LLMInterface):
             )
 
         start_time = time.perf_counter()
+        embed_input_summary = {
+            "batch_size": len(texts),
+            "document_type": document_type,
+            "preview": texts[0][:200] if texts else "",
+        }
         try:
             response = self.client.models.embed_content(
                 model=self.embedding_model_id,
                 contents=texts,
                 config=embed_config,
             )
-        except Exception:
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            update_current_generation(
+                model=self.embedding_model_id,
+                input=embed_input_summary,
+                level="ERROR",
+                status_message=str(exc),
+                metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+            )
             logger.exception(
                 "Error while embedding text with Gemini (model={} batch_size={} duration_ms={:.2f})",
                 self.embedding_model_id,
                 len(texts),
-                (time.perf_counter() - start_time) * 1000,
+                duration_ms,
             )
             return None
 
@@ -196,6 +268,13 @@ class GeminiProvider(LLMInterface):
             or len(response.embeddings) == 0
             or not response.embeddings[0].values
         ):
+            update_current_generation(
+                model=self.embedding_model_id,
+                input=embed_input_summary,
+                level="ERROR",
+                status_message="Empty embedding result from Gemini",
+                metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+            )
             logger.error(
                 "Gemini embedding returned empty result (model={} batch_size={} duration_ms={:.2f})",
                 self.embedding_model_id,
@@ -208,6 +287,15 @@ class GeminiProvider(LLMInterface):
         if self.embedding_size is None and len(embeddings) > 0:
             self.embedding_size = len(embeddings[0])
 
+        update_current_generation(
+            model=self.embedding_model_id,
+            input=embed_input_summary,
+            output={
+                "vectors_count": len(embeddings),
+                "embedding_dim": len(embeddings[0]),
+            },
+            metadata={"provider": "gemini", "duration_ms": round(duration_ms, 2)},
+        )
         logger.debug(
             "Gemini embeddings generated (model={} batch_size={} dim={} duration_ms={:.2f})",
             self.embedding_model_id,
@@ -238,3 +326,19 @@ class GeminiProvider(LLMInterface):
     def _process_text(self, text: str) -> str:
         """Truncate and strip text to the configured max character limit."""
         return text[: self.default_input_max_characters].strip()
+
+    @staticmethod
+    def _extract_usage_details(response) -> dict[str, int] | None:
+        """Extract Langfuse-compatible token usage counts from a Gemini response."""
+        usage = getattr(response, "usage_metadata", None)
+        if not usage:
+            return None
+
+        details: dict[str, int] = {}
+        if getattr(usage, "prompt_token_count", None) is not None:
+            details["input"] = int(usage.prompt_token_count)
+        if getattr(usage, "candidates_token_count", None) is not None:
+            details["output"] = int(usage.candidates_token_count)
+        if getattr(usage, "total_token_count", None) is not None:
+            details["total"] = int(usage.total_token_count)
+        return details or None

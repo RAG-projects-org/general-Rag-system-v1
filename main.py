@@ -18,6 +18,7 @@ from src.blocks.vectordb_block.vectordb_provider_factory import VectorDbProvider
 from src.blocks.llm_block.templates.template_parser import TemplateParser
 from src.helpers.logger import setup_logging, setup_request_logging
 from src.helpers.metrics import setup_metrics
+from src.helpers.tracing import setup_tracing, shutdown_tracing
 
 from loguru import logger
 
@@ -131,12 +132,21 @@ async def lifespan(app: FastAPI):
         app.state.template_parser.language,
         app.state.template_parser.default_language,
     )
+
+    setup_tracing(
+        public_key=settings.LANGFUSE_PUBLIC_KEY,
+        secret_key=settings.LANGFUSE_SECRET_KEY,
+        base_url=settings.LANGFUSE_BASE_URL,
+        enabled=settings.LANGFUSE_TRACING_ENABLED,
+    )
+
     logger.info("Application startup complete")
 
     yield
 
     # Shutdown
     logger.info("Shutting down application...")
+    shutdown_tracing()
     await app.state.postgres_async_engine.dispose()
     logger.info("PostgreSQL connection pool disposed")
     await app.state.vector_db_client.disconnect()

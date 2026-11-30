@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     LOG_COMPRESSION: str = "zip"
     LOG_SERIALIZE: bool = False
 
+    # Langfuse tracing config
+    LANGFUSE_TRACING_ENABLED: bool = True
+    LANGFUSE_PUBLIC_KEY: str | None = None
+    LANGFUSE_SECRET_KEY: str | None = None
+    LANGFUSE_BASE_URL: str | None = None
+
     # Langfuse config
     LANGFUSE_PUBLIC_KEY: str | None = None
     LANGFUSE_SECRET_KEY: str | None = None
