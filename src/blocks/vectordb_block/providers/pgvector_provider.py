@@ -45,6 +45,11 @@ class PgVectorProvider(VectorDBInterface):
         """Enable the pgvector extension."""
         async with self.db_client() as session:
             async with session.begin():
+                # Serialize across uvicorn workers: concurrent "CREATE EXTENSION IF NOT EXISTS"
+                # can race and raise UniqueViolation on pg_extension_name_index.
+                await session.execute(
+                    sql_text("SELECT pg_advisory_xact_lock(hashtext('pgvector_create_extension'))")
+                )
                 await session.execute(sql_text("CREATE EXTENSION IF NOT EXISTS vector"))
         logger.info("PgVectorDB connected successfully")
 

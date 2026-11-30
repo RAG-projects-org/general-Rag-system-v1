@@ -41,9 +41,12 @@ COPY docker/entrypoint.sh /app/entrypoint.sh
 RUN sed -i 's/\r$//' /app/entrypoint.sh \
     && chmod +x /app/entrypoint.sh
 
-# Run as a non-root user for security
-RUN groupadd --system appgroup \
-    && useradd --system --gid appgroup --no-create-home appuser \
+# Run as a non-root user for security.
+# APP_UID/APP_GID should match the host user owning bind-mounted dirs (e.g. ../logs).
+ARG APP_UID=1000
+ARG APP_GID=1000
+RUN groupadd --gid ${APP_GID} appgroup \
+    && useradd --uid ${APP_UID} --gid appgroup --no-create-home appuser \
     && mkdir -p /app/assets /app/logs \
     && chown -R appuser:appgroup /app
 

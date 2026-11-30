@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     LOG_SERIALIZE: bool = False
 
     # Langfuse tracing config
-    LANGFUSE_TRACING_ENABLED: bool = True
+    LANGFUSE_TRACING_ENABLED: bool = False
     LANGFUSE_PUBLIC_KEY: str | None = None
     LANGFUSE_SECRET_KEY: str | None = None
     LANGFUSE_BASE_URL: str | None = None
