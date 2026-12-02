@@ -15,10 +15,13 @@ dependencies = [
     "aiofiles>=25.1.0",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "billiard>=4.3.2",
+    "celery>=5.7.0",
     "cohere>=7.3.1",
     "fastapi>=0.162.5",
     "fastapi-health>=0.4.0",
     "google-genai>=3.5.0",
+    "kombu>=5.7.0",
     "langchain-community>=0.4.2",
     "langfuse>=5.2.0",
     "loguru>=0.8.0",
@@ -34,9 +37,11 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.33",
     "qdrant-client>=1.20.0",
+    "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.1.8",
     "starlette-exporter>=0.24.0",
     "uvicorn[standard]>=0.54.0",
+    "vine>=5.1.0",
 ]
 
 [tool.hatch.build.targets.wheel]

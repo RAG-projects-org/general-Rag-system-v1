@@ -73,6 +73,30 @@ class Settings(BaseSettings):
     LANGFUSE_SECRET_KEY: str | None = None
     LANGFUSE_BASE_URL: str | None = None
 
+    # RabbitMQ config
+    RABBITMQ_DEFAULT_USER: str = "minirag_user"
+    RABBITMQ_DEFAULT_PASS: str = ""
+    RABBITMQ_DEFAULT_VHOST: str = "minirag_vhost"
+    RABBITMQ_MANAGEMENT_ENABLED: bool = True
+    RABBITMQ_AUTH_BACKENDS: str = "rabbit_auth_backend_internal"
+    RABBITMQ_DISK_FREE_LIMIT: int = 2000000000
+
+    # Redis config
+    REDIS_PORT: int = 6380
+    REDIS_PASSWORD: str = ""
+    REDIS_APPENDONLY: bool = True
+    REDIS_MAXMEMORY: str = "512mb"
+    REDIS_MAXMEMORY_POLICY: str = "allkeys-lru"
+    REDIS_PROTECTED_MODE: bool = True
+
+    # Celery Task Queue config
+    CELERY_BROKER_URL: str = ""
+    CELERY_RESULT_BACKEND: str = ""
+    CELERY_TASK_SERIALIZER: str = "json"
+    CELERY_TASK_TIME_LIMIT: int = 600
+    CELERY_TASK_ACKS_LATE: bool = True
+    CELERY_WORKER_CONCURRENCY: int = 2
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",
