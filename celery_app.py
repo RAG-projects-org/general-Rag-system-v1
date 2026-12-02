@@ -7,6 +7,7 @@ celery_app = Celery(
     "general_rag",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
+    include=["src.tasks.mail_service"],
 )
 
 
@@ -24,6 +25,9 @@ celery_app.conf.update(
     broker_connection_retry=True,
     broker_connection_max_retries=10,
     worker_cancel_long_running_tasks_on_connection_loss=True,
+    task_routes={
+        "src.tasks.mail_service.send_email_reports": {"queue": "mail_server_queue"},
+    },
 )
 
 

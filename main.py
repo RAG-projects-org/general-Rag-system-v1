@@ -11,6 +11,7 @@ from src.helpers.config import get_settings
 from src.routes.base_router import base_router
 from src.routes.data_router import data_router
 from src.routes.nlp_router import nlp_router
+from src.routes.send_email_router import send_email_router
 
 
 from src.blocks.llm_block.llm_provider_factory import LLMProviderFactory
@@ -160,3 +161,4 @@ setup_metrics(app, metrics_path=_startup_settings.METRICS_PATH)
 app.include_router(base_router)
 app.include_router(data_router)
 app.include_router(nlp_router)
+app.include_router(send_email_router)
