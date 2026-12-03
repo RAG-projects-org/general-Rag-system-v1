@@ -13,3 +13,9 @@ class ResponseSignal(Enum):
     FILE_PROCESSING_REQUESTED = "file_processing_requested"
     FILE_NOT_FOUND = "file not found with this id or name"
     NO_FILES_TO_PROCESS = "no files to process"
+
+    DATA_INDEXING_REQUESTED = "data_indexing_requested"
+    INDEXING_SUCCESS = "indexing_success"
+    INDEXING_FAILED = "indexing_failed"
+    PROJECT_NOT_FOUND = "project_not_found"
+

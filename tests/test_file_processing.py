@@ -3,6 +3,8 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from celery.exceptions import Ignore
+
 from src.core.resources import AppResources, create_app_resources
 from src.models.enums.response_enum import ResponseSignal
 from src.services.file_processing_service import (
@@ -254,7 +256,7 @@ class TestAppResourcesAndCeleryTask(unittest.IsolatedAsyncioTestCase):
         async def fake_resources_cm(*_args, **_kwargs):
             yield fake_resources
 
-        # Act
+        # Act & Assert
         with (
             patch("src.tasks.file_processing.get_settings", return_value=MagicMock()),
             patch(
@@ -266,16 +268,21 @@ class TestAppResourcesAndCeleryTask(unittest.IsolatedAsyncioTestCase):
                 new=AsyncMock(side_effect=NoFilesToProcessError(project_id=10)),
             ),
         ):
-            output = await _process_project_files(
-                task_instance=task_instance,
-                project_id=10,
-                do_reset=False,
-            )
+            with self.assertRaises(Ignore):
+                await _process_project_files(
+                    task_instance=task_instance,
+                    project_id=10,
+                    do_reset=False,
+                )
 
-        # Assert
-        self.assertEqual(output["signal"], ResponseSignal.NO_FILES_TO_PROCESS.value)
-        self.assertEqual(output["project_id"], 10)
-        task_instance.update_state.assert_called_once()
+        task_instance.update_state.assert_any_call(
+            state="FAILURE",
+            meta={
+                "signal": ResponseSignal.NO_FILES_TO_PROCESS.value,
+                "project_id": 10,
+                "error": "No files available to process for project 10.",
+            },
+        )
 
 
 if __name__ == "__main__":

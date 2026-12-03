@@ -576,4 +576,4 @@ See [docker/README.md](file:///d:/GAN_AI/Rag_projects/general-Rag-system-v1/dock
 
 uv run --no-sync uvicorn main:app --reload --reload-dir src
 
-uv run celery -A celery_app:celery_app worker --loglevel=info -Q default,file_processing_queue
+celery -A celery_app worker -Q default,file_processing_queue,data_indexing_queue --loglevel=info

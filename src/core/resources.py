@@ -81,10 +81,9 @@ async def _verify_postgres_connection(engine: AsyncEngine, settings: Settings) -
         raise
 
 
-def _create_llm_clients(settings: Settings) -> tuple[LLMInterface, LLMInterface]:
-    """Initialize and configure generation and embedding LLM clients."""
+def _create_generation_client(settings: Settings) -> LLMInterface:
+    """Initialize and configure the generation LLM client."""
     llm_factory = LLMProviderFactory(settings)
-
     generation_client = llm_factory.create(provider=settings.GENERATION_PROVIDER)
     generation_client.set_generation_model(model_id=settings.GENERATION_MODEL_ID)
     logger.info(
@@ -92,7 +91,12 @@ def _create_llm_clients(settings: Settings) -> tuple[LLMInterface, LLMInterface]
         settings.GENERATION_PROVIDER,
         settings.GENERATION_MODEL_ID,
     )
+    return generation_client
 
+
+def _create_embedding_client(settings: Settings) -> LLMInterface:
+    """Initialize and configure the embedding LLM client."""
+    llm_factory = LLMProviderFactory(settings)
     embedding_client = llm_factory.create(provider=settings.EMBEDDING_PROVIDER)
     embedding_client.set_embedding_model(
         model_id=settings.EMBEDDING_MODEL_ID,
@@ -104,8 +108,7 @@ def _create_llm_clients(settings: Settings) -> tuple[LLMInterface, LLMInterface]
         settings.EMBEDDING_MODEL_ID,
         settings.EMBEDDING_MODEL_SIZE,
     )
-
-    return generation_client, embedding_client
+    return embedding_client
 
 
 async def _create_vector_db_client(
@@ -148,6 +151,8 @@ async def create_app_resources(
     use_null_pool: bool = False,
     include_vector_db: bool = True,
     include_llm: bool = True,
+    include_generation: bool | None = None,
+    include_embedding: bool | None = None,
     include_templates: bool = True,
 ) -> AsyncIterator[AppResources]:
     """
@@ -161,12 +166,22 @@ async def create_app_resources(
         use_null_pool: Disable SQLAlchemy connection pooling (use ``True`` in
             per-task ``asyncio.run`` contexts to avoid cross-loop pool issues).
         include_vector_db: Whether to connect the vector database client.
-        include_llm: Whether to initialize generation and embedding LLM clients.
+        include_llm: Default toggle for both generation and embedding clients
+            when ``include_generation`` / ``include_embedding`` are omitted.
+        include_generation: Override whether to initialize the generation client.
+        include_embedding: Override whether to initialize the embedding client.
         include_templates: Whether to initialize the prompt template parser.
 
     Yields:
         Initialized ``AppResources`` container.
     """
+    should_init_generation = (
+        include_llm if include_generation is None else include_generation
+    )
+    should_init_embedding = (
+        include_llm if include_embedding is None else include_embedding
+    )
+
     postgres_engine = _create_postgres_engine(settings, use_null_pool=use_null_pool)
     vector_db_client: VectorDBInterface | None = None
 
@@ -179,10 +194,12 @@ async def create_app_resources(
             expire_on_commit=False,
         )
 
-        generation_client: LLMInterface | None = None
-        embedding_client: LLMInterface | None = None
-        if include_llm:
-            generation_client, embedding_client = _create_llm_clients(settings)
+        generation_client = (
+            _create_generation_client(settings) if should_init_generation else None
+        )
+        embedding_client = (
+            _create_embedding_client(settings) if should_init_embedding else None
+        )
 
         if include_vector_db:
             vector_db_client = await _create_vector_db_client(settings, db_client)
@@ -200,7 +217,9 @@ async def create_app_resources(
             template_parser=template_parser,
         )
     finally:
-        if vector_db_client is not None:
-            await vector_db_client.disconnect()
-        await postgres_engine.dispose()
-        logger.info("PostgreSQL connection pool disposed")
+        try:
+            if vector_db_client is not None:
+                await vector_db_client.disconnect()
+        finally:
+            await postgres_engine.dispose()
+            logger.info("PostgreSQL connection pool disposed")

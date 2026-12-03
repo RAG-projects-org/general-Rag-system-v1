@@ -2,6 +2,7 @@ import asyncio
 from typing import Any
 
 from celery import Task
+from celery.exceptions import Ignore
 from loguru import logger
 
 from celery_app import celery_app
@@ -31,6 +32,9 @@ async def _process_project_files(
 
     def _report_progress(meta: dict[str, Any]) -> None:
         task_instance.update_state(state="PROGRESS", meta=meta)
+
+    def _report_failure(meta: dict[str, Any]) -> None:
+        task_instance.update_state(state="FAILURE", meta=meta)
 
     _report_progress(
         {
@@ -67,11 +71,27 @@ async def _process_project_files(
                 exc.signal.value,
                 str(exc),
             )
-            return {
-                "signal": exc.signal.value,
-                "project_id": project_id,
-                "error": str(exc),
-            }
+            _report_failure(
+                {
+                    "signal": exc.signal.value,
+                    "project_id": project_id,
+                    "error": str(exc),
+                }
+            )
+            raise Ignore() from exc
+        except Exception as exc:
+            logger.exception(
+                "File processing failed (project_id={} error={})",
+                project_id,
+                str(exc),
+            )
+            _report_failure(
+                {
+                    "project_id": project_id,
+                    "error": str(exc),
+                }
+            )
+            raise
 
 
 @celery_app.task(

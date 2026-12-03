@@ -7,7 +7,10 @@ celery_app = Celery(
     "general_rag",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    include=["src.tasks.file_processing"],
+    include=[
+        "src.tasks.file_processing",
+        "src.tasks.data_indexing",
+    ],
 )
 
 
@@ -28,6 +31,9 @@ celery_app.conf.update(
     task_routes={
         "src.tasks.file_processing.process_project_files": {
             "queue": "file_processing_queue"
+        },
+        "src.tasks.data_indexing.index_documents_to_vector_db": {
+            "queue": "data_indexing_queue"
         },
     },
 )
