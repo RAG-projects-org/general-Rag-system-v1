@@ -20,6 +20,7 @@ dependencies = [
     "cohere>=7.3.1",
     "fastapi>=0.162.5",
     "fastapi-health>=0.4.0",
+    "flower>=2.2.0",
     "google-genai>=3.5.0",
     "kombu>=5.7.0",
     "langchain-community>=0.4.2",

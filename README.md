@@ -572,3 +572,8 @@ See [docker/README.md](file:///d:/GAN_AI/Rag_projects/general-Rag-system-v1/dock
 - [x] Full observability stack (**Loguru** + **Alloy** + **Loki**, **Prometheus**, **Grafana**, **Langfuse** tracing)
 - [ ] Hybrid search (Dense vector + BM25 sparse keyword search)
 - [ ] Reranking layer (Cohere Rerank / Cross-Encoder)
+
+
+uv run --no-sync uvicorn main:app --reload --reload-dir src
+
+uv run celery -A celery_app:celery_app worker --loglevel=info -Q default,file_processing_queue
