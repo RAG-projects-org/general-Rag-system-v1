@@ -7,10 +7,13 @@ from loguru import logger
 from celery_app import celery_app
 from src.core.resources import create_app_resources
 from src.helpers.config import get_settings
+from src.helpers.idempotency_manager import IdempotencyManager
 from src.services.data_indexing_service import (
     DataIndexingService,
     ProjectNotFoundForIndexingError,
 )
+
+INDEX_DOCUMENTS_TASK_NAME = "src.tasks.data_indexing.index_documents_to_vector_db"
 
 
 async def _index_documents_to_vector_db(
@@ -49,38 +52,56 @@ async def _index_documents_to_vector_db(
                 "Vector DB and embedding clients must be initialized for data indexing."
             )
 
+        idempotency_manager = IdempotencyManager(
+            db_client=resources.db_client,
+            db_engine=resources.postgres_async_engine,
+        )
         service = DataIndexingService(
             db_client=resources.db_client,
             vector_db_client=resources.vector_db_client,
             embedding_client=resources.embedding_client,
         )
-        try:
-            result = await service.index_project_chunks(
-                project_id=project_id,
-                do_reset=do_reset,
-                on_progress=_report_progress,
-            )
-            return result.to_dict()
-        except ProjectNotFoundForIndexingError as exc:
-            logger.warning(
-                "Data indexing ended with non-retryable domain error (project_id={} signal={} error={})",
-                project_id,
-                exc.signal.value,
-                str(exc),
-            )
-            raise
-        except Exception as exc:
-            logger.exception(
-                "Data indexing failed (project_id={} error={})",
-                project_id,
-                str(exc),
-            )
-            raise
+        task_args: dict[str, Any] = {
+            "project_id": project_id,
+            "do_reset": bool(do_reset),
+        }
+
+        async def _run_indexing() -> dict[str, int | str]:
+            try:
+                result = await service.index_project_chunks(
+                    project_id=project_id,
+                    do_reset=do_reset,
+                    on_progress=_report_progress,
+                )
+                return result.to_dict()
+            except ProjectNotFoundForIndexingError as exc:
+                logger.warning(
+                    "Data indexing ended with non-retryable domain error (project_id={} signal={} error={})",
+                    project_id,
+                    exc.signal.value,
+                    str(exc),
+                )
+                raise
+            except Exception as exc:
+                logger.exception(
+                    "Data indexing failed (project_id={} error={})",
+                    project_id,
+                    str(exc),
+                )
+                raise
+
+        return await idempotency_manager.execute_idempotent_task(
+            task_name=INDEX_DOCUMENTS_TASK_NAME,
+            task_args=task_args,
+            operation=_run_indexing,
+            celery_task_id=IdempotencyManager.extract_celery_task_id(task_instance),
+            task_time_limit=IdempotencyManager.resolve_task_time_limit(settings),
+        )
 
 
 @celery_app.task(
     bind=True,
-    name="src.tasks.data_indexing.index_documents_to_vector_db",
+    name=INDEX_DOCUMENTS_TASK_NAME,
     autoretry_for=(Exception,),
     dont_autoretry_for=(ProjectNotFoundForIndexingError,),
     retry_kwargs={"max_retries": 3, "countdown": 30},

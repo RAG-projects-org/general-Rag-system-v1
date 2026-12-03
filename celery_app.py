@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.schedules import crontab
 from src.helpers.config import get_settings
 
 settings = get_settings()
@@ -10,6 +11,7 @@ celery_app = Celery(
     include=[
         "src.tasks.file_processing",
         "src.tasks.data_indexing",
+        "src.tasks.maintenance",
     ],
 )
 
@@ -34,6 +36,16 @@ celery_app.conf.update(
         },
         "src.tasks.data_indexing.index_documents_to_vector_db": {
             "queue": "data_indexing_queue"
+        },
+        "maintenance.clean_celery_executions_table": {"queue": "default"},
+    },
+    timezone="UTC",
+    enable_utc=True,
+    beat_schedule={
+        "cleanup-old-celery-task-executions": {
+            "task": "maintenance.clean_celery_executions_table",
+            "schedule": 10,
+            "kwargs": {"time_retention": 10},
         },
     },
 )

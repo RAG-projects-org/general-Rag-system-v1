@@ -237,12 +237,24 @@ class TestResourcesGranularFlagsAndIndexingTask(unittest.IsolatedAsyncioTestCase
             inserted_chunks_count=15,
         )
 
+        async def _execute_passthrough(**kwargs):
+            return await kwargs["operation"]()
+
+        mock_idempotency_manager = MagicMock()
+        mock_idempotency_manager.execute_idempotent_task = AsyncMock(
+            side_effect=_execute_passthrough
+        )
+
         # Act
         with (
             patch("src.tasks.data_indexing.get_settings", return_value=MagicMock()),
             patch(
                 "src.tasks.data_indexing.create_app_resources",
                 side_effect=fake_resources_cm,
+            ),
+            patch(
+                "src.tasks.data_indexing.IdempotencyManager",
+                return_value=mock_idempotency_manager,
             ),
             patch(
                 "src.tasks.data_indexing.DataIndexingService.index_project_chunks",
