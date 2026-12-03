@@ -61,6 +61,7 @@ class FileProcessingResult:
     project_id: int
     inserted_chunks: int
     files_processed: int
+    do_reset: bool
 
     def to_dict(self) -> dict[str, int | str]:
         """Serialize the processing result to a JSON-compatible dictionary."""
@@ -85,7 +86,9 @@ class FileProcessingService:
         self,
         db_client: async_sessionmaker[AsyncSession],
         vector_db_client: VectorDBInterface | None = None,
-        process_controller_factory: Callable[[int], ProcessController] = ProcessController,
+        process_controller_factory: Callable[
+            [int], ProcessController
+        ] = ProcessController,
     ) -> None:
         """
         Initialize the service with its required dependencies.
@@ -198,6 +201,7 @@ class FileProcessingService:
             project_id=project.project_id,
             inserted_chunks=inserted_chunks,
             files_processed=files_processed,
+            do_reset=do_reset,
         )
 
     async def _resolve_project_files(
@@ -230,9 +234,7 @@ class FileProcessingService:
         }
 
         if not project_files:
-            logger.warning(
-                "No files available to process (project_id={})", project_id
-            )
+            logger.warning("No files available to process (project_id={})", project_id)
             raise NoFilesToProcessError(project_id=project_id)
 
         return project_files

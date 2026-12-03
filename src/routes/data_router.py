@@ -14,6 +14,7 @@ from src.models.enums.response_enum import ResponseSignal
 from src.models.project_data_base_model import ProjectDataBaseModel
 from src.routes.schemas.data_route_schema import ProcessRequest
 from src.tasks.file_processing import process_project_files
+from src.tasks.process_workflow import process_and_push_to_vector_db_workflow
 
 data_router = APIRouter(
     prefix="/api/v1/data",
@@ -129,4 +130,33 @@ async def process_endpoint(
             "signal": ResponseSignal.FILE_PROCESSING_REQUESTED.value,
             "task_id": task.id,
         },
+    )
+
+
+@data_router.post("/process-and-push-to-vector-db/{project_id}")
+async def process_and_push_to_vector_db_endpoint(
+    project_id: int,
+    process_request: ProcessRequest,
+):
+    """Enqueue background processing and vector DB indexing for a project."""
+    logger.info(
+        "Process and push to vector DB requested (project_id={} file_id={} chunk_size={} overlap_size={} do_reset={})",
+        project_id,
+        process_request.file_id,
+        process_request.chunk_size,
+        process_request.overlap_size,
+        process_request.do_reset,
+    )
+
+    workflow_result = process_and_push_to_vector_db_workflow(
+        project_id=project_id,
+        file_id=process_request.file_id,
+        do_reset=bool(process_request.do_reset),
+        chunk_size=process_request.chunk_size,
+        overlap_size=process_request.overlap_size,
+    )
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=workflow_result,
     )
