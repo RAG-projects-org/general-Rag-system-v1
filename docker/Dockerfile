@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 # Copy application source files
-COPY README.md main.py ./
+COPY README.md main.py celery_app.py flowerconfig.py ./
 COPY src/ ./src/
 
 

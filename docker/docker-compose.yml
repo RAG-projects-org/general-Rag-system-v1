@@ -13,6 +13,7 @@ services:
       - "8000:8000"
     volumes:
       - ../main.py:/app/main.py
+      - ../celery_app.py:/app/celery_app.py
       - ../src:/app/src
       - ../logs:/app/logs
       - fastapi_assets:/app/assets
@@ -24,17 +25,149 @@ services:
         condition: service_healthy
       pgvector:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file:
       - ../.env
     environment:
       POSTGRES_HOST: pgvector
       POSTGRES_PORT: 5432
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER:-minirag_user}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS is required}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST:-minirag_vhost}
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       LANGFUSE_BASE_URL: ${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3001}
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # Celery Worker
+  celery-worker:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    container_name: celery-worker
+    entrypoint: []
+    command:
+      - python
+      - -m
+      - celery
+      - -A
+      - celery_app
+      - worker
+      - --queues=default,file_processing_queue,data_indexing_queue
+      - --loglevel=info
+    volumes:
+      - ../celery_app.py:/app/celery_app.py
+      - ../src:/app/src
+      - ../logs:/app/logs
+      - fastapi_assets:/app/assets
+    networks:
+      - backend
+    restart: always
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pgvector:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: pgvector
+      POSTGRES_PORT: 5432
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER:-minirag_user}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS is required}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST:-minirag_vhost}
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+      LANGFUSE_BASE_URL: ${LANGFUSE_DOCKER_BASE_URL:-http://host.docker.internal:3001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
-    
+  # Celery Beat (cron scheduler for maintenance tasks)
+  celery-beat:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    container_name: celery-beat
+    entrypoint: []
+    command:
+      - python
+      - -m
+      - celery
+      - -A
+      - celery_app
+      - beat
+      - --loglevel=info
+      - -s
+      - /tmp/celerybeat-schedule
+    volumes:
+      - ../celery_app.py:/app/celery_app.py
+      - ../src:/app/src
+      - ../logs:/app/logs
+    networks:
+      - backend
+    restart: always
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pgvector:
+        condition: service_healthy
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: pgvector
+      POSTGRES_PORT: 5432
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER:-minirag_user}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS is required}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST:-minirag_vhost}
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+
+  # Celery Flower (monitoring UI)
+  celery-flower:
+    build:
+      context: ../
+      dockerfile: docker/Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    container_name: celery-flower
+    entrypoint: []
+    command:
+      - python
+      - -m
+      - celery
+      - -A
+      - celery_app
+      - flower
+      - --conf=/app/flowerconfig.py
+    ports:
+      - "5555:5555"
+    volumes:
+      - ../celery_app.py:/app/celery_app.py
+      - ../flowerconfig.py:/app/flowerconfig.py
+      - ../src:/app/src
+    networks:
+      - backend
+    restart: always
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      celery-worker:
+        condition: service_started
+    env_file:
+      - ../.env
+    environment:
+      CELERY_BROKER_URL: amqp://${RABBITMQ_DEFAULT_USER:-minirag_user}:${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS is required}@rabbitmq:5672/${RABBITMQ_DEFAULT_VHOST:-minirag_vhost}
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
 
   # NGINX server
   nginx:
